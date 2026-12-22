@@ -157,11 +157,14 @@ impl Instrument for Strings {
                 ("vibrato_rate", 6.0),
                 ("attack", 0.09),
                 ("room", 0.4),
+                ("gain", 3.8),
             ],
         },
         Preset {
             name: "Solo Viola",
-            values: &[("model", 1.0)],
+            values: &[("model", 1.0),
+                ("gain", -4.5),
+            ],
         },
         Preset {
             name: "Solo Cello",
@@ -170,6 +173,7 @@ impl Instrument for Strings {
                 ("vibrato_rate", 5.1),
                 ("attack", 0.09),
                 ("room", 0.35),
+                ("gain", -3.5),
             ],
         },
         Preset {
@@ -181,11 +185,14 @@ impl Instrument for Strings {
                 ("vibrato_rate", 5.0),
                 ("attack", 0.12),
                 ("room", 0.45),
+                ("gain", 2.3),
             ],
         },
         Preset {
             name: "Double Bass",
-            values: &[("model", 3.0), ("vibrato", 0.2), ("attack", 0.1)],
+            values: &[("model", 3.0), ("vibrato", 0.2), ("attack", 0.1),
+                ("gain", -4.0),
+            ],
         },
         Preset {
             name: "Violin Section",
@@ -195,6 +202,7 @@ impl Instrument for Strings {
                 ("attack", 0.14),
                 ("release", 0.3),
                 ("room", 0.5),
+                ("gain", -5.9),
             ],
         },
         Preset {
@@ -206,11 +214,14 @@ impl Instrument for Strings {
                 ("attack", 0.16),
                 ("release", 0.35),
                 ("room", 0.5),
+                ("gain", -7.9),
             ],
         },
         Preset {
             name: "Pizzicato Violins",
-            values: &[("plucked", 1.0), ("players", 4.0), ("room", 0.4)],
+            values: &[("plucked", 1.0), ("players", 4.0), ("room", 0.4),
+                ("gain", -0.7),
+            ],
         },
         Preset {
             name: "Pizzicato Bass",
@@ -219,6 +230,7 @@ impl Instrument for Strings {
                 ("plucked", 1.0),
                 ("ring", 0.7),
                 ("room", 0.2),
+                ("gain", -2.0),
             ],
         },
         Preset {
@@ -228,6 +240,7 @@ impl Instrument for Strings {
                 ("release", 0.05),
                 ("vibrato", 0.05),
                 ("pressure", 0.6),
+                ("gain", -3.2),
             ],
         },
     ];

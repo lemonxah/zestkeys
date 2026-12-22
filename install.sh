@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-names=(Piano Organ Guitar Strings Drums Pad Synth C64)
+names=(Piano Organ Guitar Bass Strings Drums Pad Scat Synth C64)
 packages=()
 for name in "${names[@]}"; do
   packages+=(-p "zestkeys-${name,,}")

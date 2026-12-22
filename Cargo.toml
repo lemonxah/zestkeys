@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/engine", "crates/shell", "crates/piano", "crates/organ", "crates/guitar", "crates/strings", "crates/drums", "crates/pad", "crates/synth", "crates/c64", "crates/launcher", "crates/xtask"]
+members = ["crates/engine", "crates/shell", "crates/piano", "crates/organ", "crates/guitar", "crates/bass", "crates/strings", "crates/drums", "crates/pad", "crates/scat", "crates/synth", "crates/c64", "crates/launcher", "crates/xtask"]
 
 [workspace.package]
 version = "0.1.0"

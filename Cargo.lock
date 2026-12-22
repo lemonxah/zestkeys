@@ -4211,6 +4211,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "zestkeys-bass"
+version = "0.1.0"
+dependencies = [
+ "nice-plug",
+ "zestkeys-engine",
+ "zestkeys-shell",
+]
+
+[[package]]
 name = "zestkeys-c64"
 version = "0.1.0"
 dependencies = [
@@ -4261,6 +4270,15 @@ dependencies = [
 
 [[package]]
 name = "zestkeys-piano"
+version = "0.1.0"
+dependencies = [
+ "nice-plug",
+ "zestkeys-engine",
+ "zestkeys-shell",
+]
+
+[[package]]
+name = "zestkeys-scat"
 version = "0.1.0"
 dependencies = [
  "nice-plug",

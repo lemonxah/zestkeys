@@ -437,8 +437,8 @@ impl Engine {
             let (a, b) = (out[0] * dry + wl * cfg.space, out[1] * dry + wr * cfg.space);
             let (mid, wide) = ((a + b) * 0.5, (a - b) * 0.5 * cfg.width);
             self.gain += (cfg.gain - self.gain) * 0.001;
-            *l = limit((mid + wide) * self.gain * 0.42);
-            *r = limit((mid - wide) * self.gain * 0.42);
+            *l = limit((mid + wide) * self.gain * 0.21);
+            *r = limit((mid - wide) * self.gain * 0.21);
         }
     }
 }

@@ -80,7 +80,7 @@ rustPlatform.buildRustPackage {
   '';
 
   meta = {
-    description = "Physically modelled piano, organ, guitar, strings, drums, pad, synth and SID instruments";
+    description = "Physically modelled piano, organ, guitar, bass, strings, drums, pad, scat singer, synth and SID instruments";
     homepage = "https://github.com/lemonxah/zestkeys";
     license = lib.licenses.mit;
     platforms = [ "x86_64-linux" ];

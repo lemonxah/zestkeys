@@ -1,3 +1,4 @@
+pub mod audit;
 mod backdrop;
 pub mod params;
 mod stage;

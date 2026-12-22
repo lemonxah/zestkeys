@@ -13,7 +13,7 @@ const LINE: usize = 8192;
 const OVER: usize = 2;
 const STICK: f32 = 0.8;
 const SLIDE: f32 = 0.3;
-const OUTPUT: f32 = 1.4;
+const OUTPUT: f32 = 0.85;
 const SLIP_SPEED: f32 = 0.12;
 
 const SMALL: &[(f64, f64)] = &[

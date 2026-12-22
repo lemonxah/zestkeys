@@ -1,6 +1,7 @@
 use zestkeys_engine::organ::{
     DIVISIONS, Division, Engine, FIRST_KEY, KEYS, LAST_KEY, STOPS, Settings, Temperament,
 };
+use zestkeys_engine::tonewheel;
 use zestkeys_shell::nice_plug;
 use zestkeys_shell::nice_plug::params::internals::ParamPtr;
 use zestkeys_shell::nice_plug::prelude::*;
@@ -35,6 +36,16 @@ enum Keyboard {
     Channels,
 }
 
+#[derive(Enum, Clone, Copy, PartialEq, Eq)]
+enum Family {
+    #[id = "pipes"]
+    #[name = "Pipe organ"]
+    Pipes,
+    #[id = "drawbars"]
+    #[name = "Drawbar organ"]
+    Drawbars,
+}
+
 struct StopParams {
     on: Vec<BoolParam>,
     level: Vec<FloatParam>,
@@ -60,6 +71,48 @@ unsafe impl Params for StopParams {
 pub struct OrganParams {
     #[nested]
     stops: StopParams,
+    #[id = "family"]
+    family: EnumParam<Family>,
+    #[id = "bar1"]
+    bar1: FloatParam,
+    #[id = "bar2"]
+    bar2: FloatParam,
+    #[id = "bar3"]
+    bar3: FloatParam,
+    #[id = "bar4"]
+    bar4: FloatParam,
+    #[id = "bar5"]
+    bar5: FloatParam,
+    #[id = "bar6"]
+    bar6: FloatParam,
+    #[id = "bar7"]
+    bar7: FloatParam,
+    #[id = "bar8"]
+    bar8: FloatParam,
+    #[id = "bar9"]
+    bar9: FloatParam,
+    #[id = "tw_percussion"]
+    tw_percussion: FloatParam,
+    #[id = "tw_click"]
+    tw_click: FloatParam,
+    #[id = "tw_edge"]
+    tw_edge: FloatParam,
+    #[id = "tw_leak"]
+    tw_leak: FloatParam,
+    #[id = "tw_chorus"]
+    tw_chorus: FloatParam,
+    #[id = "tw_drive"]
+    tw_drive: FloatParam,
+    #[id = "tw_rotary"]
+    tw_rotary: FloatParam,
+    #[id = "tw_cabin"]
+    tw_cabin: FloatParam,
+    #[id = "tw_third"]
+    tw_third: BoolParam,
+    #[id = "tw_long"]
+    tw_long: BoolParam,
+    #[id = "tw_fast"]
+    tw_fast: BoolParam,
     #[id = "keyboard"]
     keyboard: EnumParam<Keyboard>,
     #[id = "sw_gt"]
@@ -123,6 +176,7 @@ pub struct OrganParams {
 impl Default for OrganParams {
     fn default() -> Self {
         let d = Settings::default();
+        let t = tonewheel::Settings::default();
         Self {
             stops: StopParams {
                 on: STOPS
@@ -140,6 +194,27 @@ impl Default for OrganParams {
                     })
                     .collect(),
             },
+            family: EnumParam::new("Organ Type", Family::Pipes),
+            bar1: percent("Drawbar 16\u{2032}", t.bars[0], 1.0),
+            bar2: percent("Drawbar 5 1/3\u{2032}", t.bars[1], 1.0),
+            bar3: percent("Drawbar 8\u{2032}", t.bars[2], 1.0),
+            bar4: percent("Drawbar 4\u{2032}", t.bars[3], 1.0),
+            bar5: percent("Drawbar 2 2/3\u{2032}", t.bars[4], 1.0),
+            bar6: percent("Drawbar 2\u{2032}", t.bars[5], 1.0),
+            bar7: percent("Drawbar 1 3/5\u{2032}", t.bars[6], 1.0),
+            bar8: percent("Drawbar 1 1/3\u{2032}", t.bars[7], 1.0),
+            bar9: percent("Drawbar 1\u{2032}", t.bars[8], 1.0),
+            tw_percussion: percent("Percussion", t.percussion, 1.0),
+            tw_click: percent("Key Click", t.click, 1.0),
+            tw_edge: percent("Reed Edge (Combo)", t.edge, 1.0),
+            tw_leak: percent("Wheel Leakage", t.leak, 1.0),
+            tw_chorus: percent("Scanner Chorus", t.chorus, 1.0),
+            tw_drive: percent("Drive", t.drive, 1.0),
+            tw_rotary: percent("Rotary Speaker", t.rotary, 1.0),
+            tw_cabin: percent("Cabinet Room", t.room, 1.0),
+            tw_third: BoolParam::new("Percussion Third", t.third),
+            tw_long: BoolParam::new("Percussion Long", t.long),
+            tw_fast: BoolParam::new("Rotary Fast", t.fast),
             keyboard: EnumParam::new("Keyboard Mode", Keyboard::Single),
             swell_to_great: BoolParam::new("Swell to Great", false),
             positive_to_great: BoolParam::new("Positive to Great", false),
@@ -216,10 +291,42 @@ fn settings(p: &OrganParams) -> Settings {
     }
 }
 
+fn wheels(p: &OrganParams) -> tonewheel::Settings {
+    tonewheel::Settings {
+        gain: gain(p.gain.value()),
+        tuning: p.tuning.value(),
+        bars: [
+            p.bar1.value(),
+            p.bar2.value(),
+            p.bar3.value(),
+            p.bar4.value(),
+            p.bar5.value(),
+            p.bar6.value(),
+            p.bar7.value(),
+            p.bar8.value(),
+            p.bar9.value(),
+        ],
+        percussion: p.tw_percussion.value(),
+        click: p.tw_click.value(),
+        edge: p.tw_edge.value(),
+        leak: p.tw_leak.value(),
+        chorus: p.tw_chorus.value(),
+        drive: p.tw_drive.value(),
+        rotary: p.tw_rotary.value(),
+        room: p.tw_cabin.value(),
+        third: p.tw_third.value(),
+        long: p.tw_long.value(),
+        fast: p.tw_fast.value(),
+        expression: 0.12 + 0.88 * p.expression.value(),
+    }
+}
+
 const SPLIT_KEY: u8 = 48;
 
 pub struct Organ {
     engine: Engine,
+    wheels: tonewheel::Engine,
+    family: Family,
     keyboard: Keyboard,
     owner: [[Option<Division>; 128]; 16],
 }
@@ -252,6 +359,7 @@ impl Instrument for Organ {
                 ("gt_octave4_on", 0.0),
                 ("pd_octave8_on", 0.0),
                 ("sw_gt", 1.0),
+                ("gain", 0.0),
             ],
         },
         Preset {
@@ -270,6 +378,7 @@ impl Instrument for Organ {
                 ("pd_principal16_on", 1.0),
                 ("pd_choral4_on", 1.0),
                 ("sw_gt", 1.0),
+                ("gain", -0.2),
             ],
         },
         Preset {
@@ -300,6 +409,7 @@ impl Instrument for Organ {
                 ("sw_gt", 1.0),
                 ("po_gt", 1.0),
                 ("gt_pd", 1.0),
+                ("gain", -4.9),
             ],
         },
         Preset {
@@ -319,6 +429,7 @@ impl Instrument for Organ {
                 ("sw_gt", 1.0),
                 ("decay", 4.5),
                 ("expression", 0.7),
+                ("gain", 8.7),
             ],
         },
         Preset {
@@ -333,6 +444,7 @@ impl Instrument for Organ {
                 ("po_tierce_on", 1.0),
                 ("po_gt", 1.0),
                 ("trem_po", 1.0),
+                ("gain", -0.5),
             ],
         },
         Preset {
@@ -345,6 +457,7 @@ impl Instrument for Organ {
                 ("sw_principal4_on", 1.0),
                 ("pd_principal16_on", 1.0),
                 ("pd_posaune16_on", 1.0),
+                ("gain", 0.7),
             ],
         },
         Preset {
@@ -360,6 +473,7 @@ impl Instrument for Organ {
                 ("trem_sw", 1.0),
                 ("trem_gt", 1.0),
                 ("decay", 4.0),
+                ("gain", -0.3),
             ],
         },
         Preset {
@@ -375,6 +489,451 @@ impl Instrument for Organ {
                 ("decay", 1.6),
                 ("tuning", 415.0),
                 ("temperament", 2.0),
+                ("gain", 0.7),
+            ],
+        },
+        Preset {
+            name: "Church Hymn",
+            values: &[
+                ("gt_rohrflute8_on", 0.0),
+                ("sw_flute4_on", 0.0),
+                ("po_gedackt8_on", 0.0),
+                ("po_flute4_on", 0.0),
+                ("gt_fifteenth2_on", 1.0),
+                ("gt_bourdon16_on", 1.0),
+                ("sw_principal4_on", 1.0),
+                ("pd_principal16_on", 1.0),
+                ("sw_gt", 1.0),
+                ("room", 0.6),
+                ("decay", 4.2),
+                ("keyboard", 1.0),
+                ("gain", -1.7),
+            ],
+        },
+        Preset {
+            name: "Cathedral Tutti",
+            values: &[
+                ("gt_rohrflute8_on", 0.0),
+                ("sw_flute8_on", 0.0),
+                ("sw_flute4_on", 0.0),
+                ("po_gedackt8_on", 0.0),
+                ("po_flute4_on", 0.0),
+                ("pd_subbass16_on", 0.0),
+                ("gt_bourdon16_on", 1.0),
+                ("gt_twelfth_on", 1.0),
+                ("gt_fifteenth2_on", 1.0),
+                ("gt_mixture_on", 1.0),
+                ("gt_trumpet8_on", 1.0),
+                ("sw_geigen8_on", 1.0),
+                ("sw_principal4_on", 1.0),
+                ("sw_mixture_on", 1.0),
+                ("sw_trompette8_on", 1.0),
+                ("pd_principal16_on", 1.0),
+                ("pd_untersatz32_on", 1.0),
+                ("pd_posaune16_on", 1.0),
+                ("sw_gt", 1.0),
+                ("gt_pd", 1.0),
+                ("room", 0.8),
+                ("decay", 7.5),
+                ("keyboard", 1.0),
+                ("gain", -7.6),
+            ],
+        },
+        Preset {
+            name: "Chapel Prayer",
+            values: &[
+                ("gt_principal8_on", 0.0),
+                ("gt_octave4_on", 0.0),
+                ("sw_flute4_on", 0.0),
+                ("po_gedackt8_on", 0.0),
+                ("po_flute4_on", 0.0),
+                ("pd_octave8_on", 0.0),
+                ("sw_salicional8_on", 1.0),
+                ("sw_gt", 1.0),
+                ("room", 0.55),
+                ("decay", 3.2),
+                ("expression", 0.7),
+                ("keyboard", 1.0),
+                ("gain", 1.7),
+            ],
+        },
+        Preset {
+            name: "Wedding March",
+            values: &[
+                ("gt_rohrflute8_on", 0.0),
+                ("sw_flute8_on", 0.0),
+                ("sw_flute4_on", 0.0),
+                ("po_gedackt8_on", 0.0),
+                ("po_flute4_on", 0.0),
+                ("pd_subbass16_on", 0.0),
+                ("gt_fifteenth2_on", 1.0),
+                ("gt_mixture_on", 1.0),
+                ("gt_trumpet8_on", 1.0),
+                ("sw_trompette8_on", 1.0),
+                ("sw_principal4_on", 1.0),
+                ("pd_principal16_on", 1.0),
+                ("pd_posaune16_on", 1.0),
+                ("sw_gt", 1.0),
+                ("room", 0.6),
+                ("decay", 4.5),
+                ("gain", -1.2),
+            ],
+        },
+        Preset {
+            name: "Toccata",
+            values: &[
+                ("gt_rohrflute8_on", 0.0),
+                ("sw_flute8_on", 0.0),
+                ("sw_flute4_on", 0.0),
+                ("po_gedackt8_on", 0.0),
+                ("po_flute4_on", 0.0),
+                ("pd_subbass16_on", 0.0),
+                ("pd_octave8_on", 0.0),
+                ("gt_bourdon16_on", 1.0),
+                ("gt_twelfth_on", 1.0),
+                ("gt_fifteenth2_on", 1.0),
+                ("gt_mixture_on", 1.0),
+                ("sw_bassoon16_on", 1.0),
+                ("sw_principal4_on", 1.0),
+                ("sw_mixture_on", 1.0),
+                ("sw_trompette8_on", 1.0),
+                ("pd_principal16_on", 1.0),
+                ("pd_posaune16_on", 1.0),
+                ("pd_choral4_on", 1.0),
+                ("sw_gt", 1.0),
+                ("gt_pd", 1.0),
+                ("chiff", 1.3),
+                ("room", 0.65),
+                ("decay", 5.5),
+                ("keyboard", 1.0),
+                ("gain", -3.6),
+            ],
+        },
+        Preset {
+            name: "Theatre Tibia",
+            values: &[
+                ("gt_principal8_on", 0.0),
+                ("gt_octave4_on", 0.0),
+                ("po_gedackt8_on", 0.0),
+                ("pd_subbass16_on", 0.0),
+                ("pd_octave8_on", 0.0),
+                ("gt_bourdon16_on", 1.0),
+                ("sw_vox8_on", 1.0),
+                ("sw_gt", 1.0),
+                ("po_gt", 1.0),
+                ("trem_gt", 1.0),
+                ("trem_sw", 1.0),
+                ("trem_po", 1.0),
+                ("trem_rate", 6.2),
+                ("trem_depth", 0.85),
+                ("scale", 4.0),
+                ("decay", 1.8),
+                ("gain", -0.9),
+            ],
+        },
+        Preset {
+            name: "Theatre Full",
+            values: &[
+                ("gt_principal8_on", 0.0),
+                ("sw_flute4_on", 0.0),
+                ("po_gedackt8_on", 0.0),
+                ("pd_subbass16_on", 0.0),
+                ("pd_octave8_on", 0.0),
+                ("gt_bourdon16_on", 1.0),
+                ("gt_trumpet8_on", 1.0),
+                ("sw_vox8_on", 1.0),
+                ("sw_celeste8_on", 1.0),
+                ("sw_salicional8_on", 1.0),
+                ("sw_piccolo2_on", 1.0),
+                ("po_tierce_on", 1.0),
+                ("sw_gt", 1.0),
+                ("po_gt", 1.0),
+                ("trem_gt", 1.0),
+                ("trem_sw", 1.0),
+                ("trem_po", 1.0),
+                ("trem_rate", 6.4),
+                ("trem_depth", 0.8),
+                ("scale", 3.0),
+                ("decay", 2.0),
+                ("gain", -2.1),
+            ],
+        },
+        Preset {
+            name: "Fairground",
+            values: &[
+                ("gt_principal8_on", 0.0),
+                ("sw_flute8_on", 0.0),
+                ("po_gedackt8_on", 0.0),
+                ("po_flute4_on", 0.0),
+                ("pd_subbass16_on", 0.0),
+                ("pd_octave8_on", 0.0),
+                ("gt_fifteenth2_on", 1.0),
+                ("sw_piccolo2_on", 1.0),
+                ("po_flute2_on", 1.0),
+                ("po_larigot_on", 1.0),
+                ("sw_trompette8_on", 1.0),
+                ("sw_gt", 1.0),
+                ("po_gt", 1.0),
+                ("chiff", 2.4),
+                ("speech", 0.5),
+                ("brightness", 0.3),
+                ("decay", 0.8),
+                ("room", 0.12),
+                ("gain", 0.5),
+            ],
+        },
+        Preset {
+            name: "Reed Organ",
+            values: &[
+                ("gt_principal8_on", 0.0),
+                ("gt_rohrflute8_on", 0.0),
+                ("gt_octave4_on", 0.0),
+                ("sw_flute8_on", 0.0),
+                ("sw_flute4_on", 0.0),
+                ("po_gedackt8_on", 0.0),
+                ("po_flute4_on", 0.0),
+                ("pd_subbass16_on", 0.0),
+                ("pd_octave8_on", 0.0),
+                ("sw_oboe8_on", 1.0),
+                ("sw_bassoon16_on", 1.0),
+                ("sw_salicional8_on", 1.0),
+                ("sw_gt", 1.0),
+                ("reed", -0.2),
+                ("wind", 1.2),
+                ("decay", 0.7),
+                ("room", 0.1),
+                ("brightness", -0.2),
+                ("gain", 6.4),
+            ],
+        },
+        Preset {
+            name: "Music Box Flutes",
+            values: &[
+                ("gt_principal8_on", 0.0),
+                ("gt_rohrflute8_on", 0.0),
+                ("gt_octave4_on", 0.0),
+                ("sw_flute8_on", 0.0),
+                ("sw_flute4_on", 0.0),
+                ("po_gedackt8_on", 0.0),
+                ("pd_subbass16_on", 0.0),
+                ("pd_octave8_on", 0.0),
+                ("po_flute2_on", 1.0),
+                ("po_larigot_on", 1.0),
+                ("po_gt", 1.0),
+                ("chiff", 2.0),
+                ("decay", 2.5),
+                ("room", 0.4),
+                ("gain", 8.5),
+            ],
+        },
+        Preset {
+            name: "Jazz Trio",
+            values: &[
+                ("family", 1.0),
+                ("bar1", 1.0),
+                ("bar2", 1.0),
+                ("bar3", 1.0),
+                ("bar4", 0.0),
+                ("bar5", 0.0),
+                ("bar6", 0.0),
+                ("bar7", 0.0),
+                ("bar8", 0.0),
+                ("bar9", 0.0),
+                ("tw_percussion", 0.75),
+                ("tw_chorus", 0.6),
+                ("tw_drive", 0.18),
+                ("gain", -1.7),
+            ],
+        },
+        Preset {
+            name: "Gospel Shout",
+            values: &[
+                ("family", 1.0),
+                ("bar1", 1.0),
+                ("bar2", 1.0),
+                ("bar3", 1.0),
+                ("bar4", 1.0),
+                ("bar5", 1.0),
+                ("bar6", 1.0),
+                ("bar7", 1.0),
+                ("bar8", 1.0),
+                ("bar9", 1.0),
+                ("tw_percussion", 0.0),
+                ("tw_drive", 0.5),
+                ("tw_fast", 1.0),
+                ("tw_chorus", 0.7),
+                ("tw_click", 0.6),
+                ("gain", 1.2),
+            ],
+        },
+        Preset {
+            name: "Rock Growl",
+            values: &[
+                ("family", 1.0),
+                ("bar1", 1.0),
+                ("bar2", 1.0),
+                ("bar3", 1.0),
+                ("bar4", 0.75),
+                ("bar5", 0.0),
+                ("bar6", 0.0),
+                ("bar7", 0.0),
+                ("bar8", 0.0),
+                ("bar9", 0.0),
+                ("tw_percussion", 0.5),
+                ("tw_drive", 0.85),
+                ("tw_click", 0.7),
+                ("tw_chorus", 0.5),
+                ("gain", 5.9),
+            ],
+        },
+        Preset {
+            name: "Whiter Ballad",
+            values: &[
+                ("family", 1.0),
+                ("bar1", 0.75),
+                ("bar2", 1.0),
+                ("bar3", 1.0),
+                ("bar4", 0.75),
+                ("bar5", 0.0),
+                ("bar6", 0.0),
+                ("bar7", 0.0),
+                ("bar8", 0.0),
+                ("bar9", 0.0),
+                ("tw_percussion", 0.45),
+                ("tw_long", 1.0),
+                ("tw_drive", 0.2),
+                ("tw_chorus", 0.35),
+                ("gain", -1.8),
+            ],
+        },
+        Preset {
+            name: "Soul Comp",
+            values: &[
+                ("family", 1.0),
+                ("bar1", 1.0),
+                ("bar2", 0.0),
+                ("bar3", 0.75),
+                ("bar4", 0.0),
+                ("bar5", 0.0),
+                ("bar6", 0.0),
+                ("bar7", 0.0),
+                ("bar8", 0.0),
+                ("bar9", 1.0),
+                ("tw_percussion", 0.4),
+                ("tw_drive", 0.3),
+                ("tw_chorus", 0.7),
+                ("tw_click", 0.6),
+                ("gain", 1.9),
+            ],
+        },
+        Preset {
+            name: "Slow Rotor Pad",
+            values: &[
+                ("family", 1.0),
+                ("bar1", 1.0),
+                ("bar2", 0.0),
+                ("bar3", 0.0),
+                ("bar4", 0.0),
+                ("bar5", 0.0),
+                ("bar6", 0.0),
+                ("bar7", 0.625),
+                ("bar8", 0.75),
+                ("bar9", 1.0),
+                ("tw_percussion", 0.0),
+                ("tw_click", 0.08),
+                ("tw_drive", 0.12),
+                ("tw_chorus", 0.8),
+                ("tw_cabin", 0.4),
+                ("gain", 0.9),
+            ],
+        },
+        Preset {
+            name: "Cinema Drawbars",
+            values: &[
+                ("family", 1.0),
+                ("bar1", 1.0),
+                ("bar2", 0.0),
+                ("bar3", 0.875),
+                ("bar4", 1.0),
+                ("bar5", 0.0),
+                ("bar6", 0.0),
+                ("bar7", 0.5),
+                ("bar8", 0.625),
+                ("bar9", 0.75),
+                ("tw_percussion", 0.0),
+                ("tw_fast", 1.0),
+                ("tw_click", 0.15),
+                ("tw_drive", 0.1),
+                ("tw_chorus", 1.0),
+                ("tw_cabin", 0.3),
+                ("gain", -1.9),
+            ],
+        },
+        Preset {
+            name: "Combo Organ",
+            values: &[
+                ("family", 1.0),
+                ("bar1", 0.0),
+                ("bar2", 0.0),
+                ("bar3", 1.0),
+                ("bar4", 1.0),
+                ("bar5", 0.0),
+                ("bar6", 0.75),
+                ("bar7", 0.0),
+                ("bar8", 0.375),
+                ("bar9", 0.0),
+                ("tw_percussion", 0.0),
+                ("tw_edge", 0.75),
+                ("tw_rotary", 0.0),
+                ("tw_chorus", 0.9),
+                ("tw_drive", 0.15),
+                ("tw_leak", 0.0),
+                ("tw_click", 0.3),
+                ("gain", 1.9),
+            ],
+        },
+        Preset {
+            name: "Garage Combo",
+            values: &[
+                ("family", 1.0),
+                ("bar1", 0.0),
+                ("bar2", 0.0),
+                ("bar3", 1.0),
+                ("bar4", 0.0),
+                ("bar5", 1.0),
+                ("bar6", 0.0),
+                ("bar7", 0.75),
+                ("bar8", 0.0),
+                ("bar9", 1.0),
+                ("tw_percussion", 0.0),
+                ("tw_edge", 1.0),
+                ("tw_rotary", 0.0),
+                ("tw_chorus", 1.0),
+                ("tw_drive", 0.6),
+                ("tw_leak", 0.0),
+                ("tw_click", 0.4),
+                ("gain", 4.6),
+            ],
+        },
+        Preset {
+            name: "Ice Rink",
+            values: &[
+                ("family", 1.0),
+                ("bar1", 1.0),
+                ("bar2", 0.75),
+                ("bar3", 1.0),
+                ("bar4", 1.0),
+                ("bar5", 0.75),
+                ("bar6", 1.0),
+                ("bar7", 0.5),
+                ("bar8", 0.5),
+                ("bar9", 0.75),
+                ("tw_percussion", 0.0),
+                ("tw_fast", 1.0),
+                ("tw_click", 0.3),
+                ("tw_chorus", 0.8),
+                ("tw_cabin", 0.75),
+                ("gain", -3.0),
             ],
         },
     ];
@@ -482,8 +1041,65 @@ impl Instrument for Organ {
                             title: "Playing",
                             columns: 2,
                             controls: vec![
+                                Choice("family", "Organ"),
                                 Choice("keyboard", "Keyboard"),
                                 Knob("expression", "Swell box"),
+                            ],
+                        },
+                    ],
+                },
+                Page {
+                    title: "Drawbars",
+                    sections: vec![
+                        Section {
+                            title: "Organ",
+                            columns: 1,
+                            controls: vec![
+                                Choice("family", "Type"),
+                            ],
+                        },
+                        Section {
+                            title: "Drawbars",
+                            columns: 9,
+                            controls: vec![
+                                Knob("bar1", "16\u{2032}"),
+                                Knob("bar2", "5 1/3\u{2032}"),
+                                Knob("bar3", "8\u{2032}"),
+                                Knob("bar4", "4\u{2032}"),
+                                Knob("bar5", "2 2/3\u{2032}"),
+                                Knob("bar6", "2\u{2032}"),
+                                Knob("bar7", "1 3/5\u{2032}"),
+                                Knob("bar8", "1 1/3\u{2032}"),
+                                Knob("bar9", "1\u{2032}"),
+                            ],
+                        },
+                        Section {
+                            title: "Percussion",
+                            columns: 3,
+                            controls: vec![
+                                Knob("tw_percussion", "Level"),
+                                Switch("tw_third", "Third"),
+                                Switch("tw_long", "Long"),
+                            ],
+                        },
+                        Section {
+                            title: "Tone",
+                            columns: 5,
+                            controls: vec![
+                                Knob("tw_click", "Key click"),
+                                Knob("tw_edge", "Reed edge"),
+                                Knob("tw_leak", "Leakage"),
+                                Knob("tw_chorus", "Chorus"),
+                                Knob("tw_drive", "Drive"),
+                            ],
+                        },
+                        Section {
+                            title: "Rotary speaker",
+                            columns: 3,
+                            controls: vec![
+                                Knob("tw_rotary", "Amount"),
+                                Switch("tw_fast", "Fast"),
+                                Knob("tw_cabin", "Room"),
                             ],
                         },
                     ],
@@ -540,6 +1156,8 @@ impl Instrument for Organ {
     fn create(sample_rate: f32, params: &OrganParams) -> Self {
         Self {
             engine: Engine::new(sample_rate, settings(params)),
+            wheels: tonewheel::Engine::new(sample_rate, wheels(params)),
+            family: params.family.value(),
             keyboard: params.keyboard.value(),
             owner: [[None; 128]; 16],
         }
@@ -547,6 +1165,14 @@ impl Instrument for Organ {
 
     fn update(&mut self, params: &OrganParams) {
         self.engine.set(settings(params));
+        self.wheels.set(wheels(params));
+        let family = params.family.value();
+        if family != self.family {
+            self.family = family;
+            self.engine.all_notes_off();
+            self.wheels.all_notes_off();
+            self.owner = [[None; 128]; 16];
+        }
         let keyboard = params.keyboard.value();
         if keyboard != self.keyboard {
             self.keyboard = keyboard;
@@ -557,6 +1183,7 @@ impl Instrument for Organ {
 
     fn reset(&mut self) {
         self.engine.reset();
+        self.wheels.reset();
         self.owner = [[None; 128]; 16];
     }
 
@@ -564,30 +1191,47 @@ impl Instrument for Organ {
         if velocity <= 0.0 {
             return self.note_off(channel, key);
         }
+        if self.family == Family::Drawbars {
+            return self.wheels.note_on(key);
+        }
         let division = self.division(channel, key);
         self.owner[channel as usize & 15][key as usize & 127] = Some(division);
         self.engine.note_on(division, key);
     }
 
     fn note_off(&mut self, channel: u8, key: u8) {
+        if self.family == Family::Drawbars {
+            return self.wheels.note_off(key);
+        }
         if let Some(division) = self.owner[channel as usize & 15][key as usize & 127].take() {
             self.engine.note_off(division, key);
         }
     }
 
-    fn control(&mut self, _channel: u8, cc: u8, _value: f32) {
+    fn control(&mut self, _channel: u8, cc: u8, value: f32) {
         match cc {
+            1 => self.wheels.rotor_speed(value),
+            64 => self.wheels.sustain_pedal(value),
             120 => self.reset(),
-            123 => self.engine.all_notes_off(),
+            123 => {
+                self.engine.all_notes_off();
+                self.wheels.all_notes_off();
+            }
             _ => {}
         }
     }
 
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
-        self.engine.render(left, right);
+        match self.family {
+            Family::Pipes => self.engine.render(left, right),
+            Family::Drawbars => self.wheels.render(left, right),
+        }
     }
 
     fn glow(&self, manual: usize, key: u8) -> f32 {
+        if self.family == Family::Drawbars {
+            return (manual == 0 && self.wheels.is_down(key)) as u8 as f32;
+        }
         match key.checked_sub(FIRST_KEY) {
             Some(k) if (k as usize) < KEYS => {
                 self.engine.is_sounding(DIVISIONS[manual.min(3)], k as usize) as u8 as f32
@@ -597,7 +1241,10 @@ impl Instrument for Organ {
     }
 
     fn voices(&self) -> usize {
-        self.engine.active_pipes()
+        match self.family {
+            Family::Pipes => self.engine.active_pipes(),
+            Family::Drawbars => self.wheels.active(),
+        }
     }
 }
 

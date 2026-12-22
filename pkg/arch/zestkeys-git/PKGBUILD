@@ -1,7 +1,7 @@
 pkgname=zestkeys-git
 pkgver=r0.0000000
 pkgrel=1
-pkgdesc="Physically modelled piano, organ, guitar, strings, drums, pad, synth and SID instruments (CLAP, VST3, standalone, git version)"
+pkgdesc="Physically modelled piano, organ, guitar, bass, strings, drums, pad, scat singer, synth and SID instruments (CLAP, VST3, standalone, git version)"
 arch=('x86_64')
 url="https://github.com/lemonxah/zestkeys"
 license=('MIT')

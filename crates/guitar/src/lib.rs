@@ -1,4 +1,4 @@
-use zestkeys_engine::guitar::{Engine, FIRST_KEY, LAST_KEY, Model, OPEN, Settings};
+use zestkeys_engine::guitar::{Engine, FIRST_KEY, LAST_KEY, Mode, Model, OPEN, Settings, Stroke};
 use zestkeys_shell::nice_plug;
 use zestkeys_shell::nice_plug::prelude::*;
 use zestkeys_shell::params::{decibels, gain, linear, percent, skewed};
@@ -17,10 +17,100 @@ pub enum Body {
     Electric,
 }
 
+#[derive(Enum, Clone, Copy, PartialEq, Eq)]
+pub enum Playing {
+    #[id = "fingers"]
+    #[name = "Fingers"]
+    Fingers,
+    #[id = "lead"]
+    #[name = "Lead"]
+    Lead,
+    #[id = "strum"]
+    #[name = "Strum chords"]
+    Strum,
+    #[id = "rhythm"]
+    #[name = "Rhythm patterns"]
+    Rhythm,
+}
+
+#[derive(Enum, Clone, Copy, PartialEq, Eq)]
+pub enum Direction {
+    #[id = "down"]
+    #[name = "Down"]
+    Down,
+    #[id = "up"]
+    #[name = "Up"]
+    Up,
+    #[id = "alternate"]
+    #[name = "Alternate"]
+    Alternate,
+    #[id = "keys"]
+    #[name = "Low keys only"]
+    Keys,
+}
+
+#[derive(Enum, Clone, Copy, PartialEq, Eq)]
+pub enum Pattern {
+    #[id = "campfire"]
+    #[name = "Campfire"]
+    Campfire,
+    #[id = "eighths"]
+    #[name = "Straight eighths"]
+    Eighths,
+    #[id = "ballad"]
+    #[name = "Pop ballad"]
+    Ballad,
+    #[id = "rock"]
+    #[name = "Driving rock"]
+    Rock,
+    #[id = "chug"]
+    #[name = "Palm chug"]
+    Chug,
+    #[id = "funk"]
+    #[name = "Funk sixteenths"]
+    Funk,
+    #[id = "skank"]
+    #[name = "Offbeat skank"]
+    Skank,
+    #[id = "country"]
+    #[name = "Country bass"]
+    Country,
+    #[id = "waltz"]
+    #[name = "Waltz"]
+    Waltz,
+    #[id = "picked"]
+    #[name = "Fingerpicked"]
+    Picked,
+    #[id = "arpeggio"]
+    #[name = "Arpeggio up and down"]
+    Arpeggio,
+    #[id = "bossa"]
+    #[name = "Bossa"]
+    Bossa,
+}
+
 #[derive(Params)]
 pub struct GuitarParams {
     #[id = "model"]
     model: EnumParam<Body>,
+    #[id = "mode"]
+    mode: EnumParam<Playing>,
+    #[id = "fretting"]
+    fretting: BoolParam,
+    #[id = "voicing"]
+    voicing: BoolParam,
+    #[id = "stroke"]
+    stroke: EnumParam<Direction>,
+    #[id = "pattern"]
+    pattern: EnumParam<Pattern>,
+    #[id = "tempo"]
+    tempo: FloatParam,
+    #[id = "swing"]
+    swing: FloatParam,
+    #[id = "slide"]
+    slide: FloatParam,
+    #[id = "squeak"]
+    squeak: FloatParam,
     #[id = "gain"]
     gain: FloatParam,
     #[id = "tuning"]
@@ -70,6 +160,15 @@ impl Default for GuitarParams {
         let d = Settings::default();
         Self {
             model: EnumParam::new("Guitar", Body::Steel),
+            mode: EnumParam::new("Playing Mode", Playing::Fingers),
+            fretting: BoolParam::new("Real Fretboard", d.fretting),
+            voicing: BoolParam::new("Guitar Chord Shapes", d.voicing),
+            stroke: EnumParam::new("Strum Direction", Direction::Down),
+            pattern: EnumParam::new("Pattern", Pattern::Campfire),
+            tempo: linear("Tempo", d.tempo, 40.0, 240.0, " bpm"),
+            swing: percent("Swing", d.swing, 1.0),
+            slide: skewed("Slide Time", d.slide, 0.02, 0.8, " s"),
+            squeak: percent("Finger Squeak", d.squeak, 2.0),
             gain: decibels("Volume", 0.0, -40.0, 12.0),
             tuning: linear("Concert Pitch", d.tuning, 415.00, 466.00, " Hz"),
             position: percent("Pick Position", d.position, 1.0),
@@ -102,6 +201,28 @@ fn settings(p: &GuitarParams) -> Settings {
             Body::Nylon => Model::Nylon,
             Body::Electric => Model::Electric,
         },
+        hand: Default::default(),
+        five: false,
+        fretless: false,
+        mode: match p.mode.value() {
+            Playing::Fingers => Mode::Fingers,
+            Playing::Lead => Mode::Lead,
+            Playing::Strum => Mode::Strum,
+            Playing::Rhythm => Mode::Rhythm,
+        },
+        fretting: p.fretting.value(),
+        voicing: p.voicing.value(),
+        stroke: match p.stroke.value() {
+            Direction::Down => Stroke::Down,
+            Direction::Up => Stroke::Up,
+            Direction::Alternate => Stroke::Alternate,
+            Direction::Keys => Stroke::Keys,
+        },
+        pattern: p.pattern.value() as u8,
+        tempo: p.tempo.value(),
+        swing: p.swing.value(),
+        slide: p.slide.value(),
+        squeak: p.squeak.value(),
         gain: gain(p.gain.value()),
         tuning: p.tuning.value(),
         position: p.position.value(),
@@ -148,6 +269,7 @@ impl Instrument for Guitar {
                 ("attack", 0.32),
                 ("strum", 4.0),
                 ("room", 0.25),
+                ("gain", -3.2),
             ],
         },
         Preset {
@@ -158,6 +280,7 @@ impl Instrument for Guitar {
                 ("attack", 0.38),
                 ("strum", 6.0),
                 ("room", 0.3),
+                ("gain", -4.3),
             ],
         },
         Preset {
@@ -169,6 +292,7 @@ impl Instrument for Guitar {
                 ("sustain", 0.7),
                 ("strum", 14.0),
                 ("noise", 1.6),
+                ("gain", -4.4),
             ],
         },
         Preset {
@@ -179,6 +303,7 @@ impl Instrument for Guitar {
                 ("pickup", 0.25),
                 ("tone", 0.75),
                 ("strum", 6.0),
+                ("gain", 1.5),
             ],
         },
         Preset {
@@ -189,6 +314,7 @@ impl Instrument for Guitar {
                 ("pickup", 0.6),
                 ("middle", 3.0),
                 ("strum", 8.0),
+                ("gain", -3.6),
             ],
         },
         Preset {
@@ -200,7 +326,9 @@ impl Instrument for Guitar {
                 ("middle", 4.0),
                 ("strum", 0.0),
                 ("vibrato", 0.15),
+                ("mode", 1.0),
                 ("room", 0.3),
+                ("gain", -3.0),
             ],
         },
         Preset {
@@ -227,6 +355,134 @@ impl Instrument for Guitar {
                 ("strum", 4.0),
             ],
         },
+        Preset {
+            name: "Campfire Strummer",
+            values: &[
+                ("mode", 3.0),
+                ("pattern", 0.0),
+                ("tempo", 104.0),
+                ("strum", 18.0),
+                ("gain", -0.7),
+            ],
+        },
+        Preset {
+            name: "Singer Songwriter",
+            values: &[
+                ("mode", 2.0),
+                ("strum", 22.0),
+                ("attack", 0.45),
+                ("gain", 0.0),
+            ],
+        },
+        Preset {
+            name: "Travis Picking",
+            values: &[
+                ("mode", 3.0),
+                ("pattern", 9.0),
+                ("tempo", 96.0),
+                ("position", 0.7),
+                ("attack", 0.35),
+                ("room", 0.25),
+                ("gain", 5.9),
+            ],
+        },
+        Preset {
+            name: "Country Waltz",
+            values: &[
+                ("mode", 3.0),
+                ("pattern", 8.0),
+                ("tempo", 120.0),
+                ("gain", -0.7),
+            ],
+        },
+        Preset {
+            name: "Nylon Bossa",
+            values: &[
+                ("model", 1.0),
+                ("mode", 3.0),
+                ("pattern", 11.0),
+                ("tempo", 126.0),
+                ("position", 0.6),
+                ("attack", 0.36),
+                ("gain", 6.7),
+            ],
+        },
+        Preset {
+            name: "Funk Machine",
+            values: &[
+                ("model", 2.0),
+                ("mode", 3.0),
+                ("pattern", 5.0),
+                ("tempo", 104.0),
+                ("pickup", 0.8),
+                ("drive", 0.08),
+                ("tone", 0.9),
+                ("strum", 7.0),
+                ("gain", 2.2),
+            ],
+        },
+        Preset {
+            name: "Reggae Skank",
+            values: &[
+                ("model", 2.0),
+                ("mode", 3.0),
+                ("pattern", 6.0),
+                ("tempo", 76.0),
+                ("pickup", 0.45),
+                ("drive", 0.06),
+                ("strum", 8.0),
+                ("gain", 3.8),
+            ],
+        },
+        Preset {
+            name: "Stadium Rhythm",
+            values: &[
+                ("model", 2.0),
+                ("mode", 3.0),
+                ("pattern", 3.0),
+                ("tempo", 126.0),
+                ("drive", 0.7),
+                ("pickup", 0.9),
+                ("strum", 9.0),
+                ("gain", -4.8),
+            ],
+        },
+        Preset {
+            name: "Slide Lead",
+            values: &[
+                ("model", 2.0),
+                ("mode", 1.0),
+                ("drive", 0.62),
+                ("pickup", 0.7),
+                ("slide", 0.28),
+                ("vibrato", 0.2),
+                ("middle", 3.0),
+                ("room", 0.3),
+                ("gain", -3.7),
+            ],
+        },
+        Preset {
+            name: "Acoustic Lead",
+            values: &[
+                ("mode", 1.0),
+                ("slide", 0.12),
+                ("position", 0.5),
+                ("room", 0.25),
+                ("gain", 2.9),
+            ],
+        },
+        Preset {
+            name: "Twelve Frets High",
+            values: &[
+                ("model", 2.0),
+                ("pickup", 0.1),
+                ("tone", 0.6),
+                ("drive", 0.02),
+                ("attack", 0.4),
+                ("room", 0.45),
+                ("sustain", 1.6),
+            ],
+        },
     ];
 
     fn layout() -> Layout {
@@ -242,17 +498,40 @@ impl Instrument for Guitar {
                     Section {
                         title: "Guitar",
                         columns: 1,
-                        controls: vec![Choice("model", "Guitar")],
+                        controls: vec![
+                            Choice("model", "Guitar"),
+                            Switch("fretting", "Real fretboard"),
+                            Switch("voicing", "Guitar chord shapes"),
+                        ],
                     },
                     Section {
-                        title: "Playing",
-                        columns: 5,
+                        title: "Mode",
+                        columns: 1,
+                        controls: vec![
+                            Choice("mode", "Playing"),
+                            Choice("stroke", "Direction"),
+                            Choice("pattern", "Pattern"),
+                        ],
+                    },
+                    Section {
+                        title: "Hands",
+                        columns: 3,
+                        controls: vec![
+                            Knob("strum", "Strum time"),
+                            Knob("tempo", "Tempo"),
+                            Knob("swing", "Swing"),
+                            Knob("slide", "Slide time"),
+                            Knob("squeak", "Squeak"),
+                            Knob("noise", "Pick noise"),
+                        ],
+                    },
+                    Section {
+                        title: "Pick",
+                        columns: 3,
                         controls: vec![
                             Knob("position", "Pick position"),
                             Knob("attack", "Pick hardness"),
                             Knob("dynamics", "Dynamics"),
-                            Knob("strum", "Strum time"),
-                            Knob("noise", "Pick noise"),
                         ],
                     },
                     Section {

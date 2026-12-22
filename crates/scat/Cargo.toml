@@ -1,0 +1,20 @@
+[package]
+name = "zestkeys-scat"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "zestkeys_scat"
+crate-type = ["cdylib", "lib"]
+
+[[bin]]
+name = "zestkeys-scat-standalone"
+path = "src/main.rs"
+
+[dependencies]
+nice-plug = { version = "0.4.2", features = ["standalone"] }
+
+zestkeys-engine = { path = "../engine" }
+zestkeys-shell = { path = "../shell" }

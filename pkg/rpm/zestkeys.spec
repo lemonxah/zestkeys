@@ -33,7 +33,7 @@ Recommends:     pipewire-jack-audio-connection-kit-libs
 Recommends:     xdg-desktop-portal
 
 %description
-Piano, organ, guitar, strings, drums, pad, synthesizer and SID chip as CLAP
+Piano, organ, guitar, bass, strings, drums, pad, scat singer, synthesizer and SID chip as CLAP
 and VST3 plugins and as standalone programs. Every sound is computed while
 you play. No samples are used.
 

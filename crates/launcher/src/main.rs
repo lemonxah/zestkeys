@@ -8,13 +8,15 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{env, fs, io};
 
-const INSTRUMENTS: [(&str, &str, [f32; 3]); 8] = [
+const INSTRUMENTS: [(&str, &str, [f32; 3]); 10] = [
     ("Piano", "Concert grand", [0.93, 0.68, 0.32]),
-    ("Organ", "Pipes and manuals", [0.40, 0.74, 0.70]),
+    ("Organ", "Pipes and drawbars", [0.40, 0.74, 0.70]),
     ("Guitar", "Steel, nylon, electric", [0.86, 0.47, 0.28]),
+    ("Bass", "Finger, pick, slap", [0.45, 0.70, 0.50]),
     ("Strings", "Violin to double bass", [0.80, 0.40, 0.38]),
     ("Drums", "Full kit", [0.42, 0.72, 0.86]),
     ("Pad", "Slow evolving layers", [0.72, 0.56, 0.95]),
+    ("Scat", "Doo bah dat!", [0.98, 0.78, 0.30]),
     ("Synth", "Analogue polysynth", [0.95, 0.42, 0.62]),
     ("C64", "SID sound chip", [0.60, 0.54, 0.92]),
 ];
@@ -113,7 +115,7 @@ impl Launcher {
         let mut grid = column![].spacing(14);
         for line in 0..2 {
             let mut tiles = row![].spacing(14);
-            for i in line * 4..line * 4 + 4 {
+            for i in line * 5..line * 5 + 5 {
                 tiles = tiles.push(tile(i));
             }
             grid = grid.push(tiles);
@@ -183,7 +185,7 @@ fn main() {
         Some(name) => {
             let found = INSTRUMENTS.iter().find(|i| i.0.eq_ignore_ascii_case(name));
             let Some((name, _, _)) = found else {
-                eprintln!("usage: zestkeys [piano|organ|guitar|strings|drums|pad|synth|c64|--install|--version]");
+                eprintln!("usage: zestkeys [piano|organ|guitar|bass|strings|drums|pad|scat|synth|c64|--install|--version]");
                 std::process::exit(2);
             };
             let status = Command::new(program(name)).args(&args[1..]).status();
@@ -194,7 +196,7 @@ fn main() {
     let opened = iced_baseview::create_window(
         IcedWindowSettings::new()
             .with_title("ZestKeys")
-            .with_size(LogicalSize::new(880.0, 400.0)),
+            .with_size(LogicalSize::new(1060.0, 400.0)),
         PollSubNotifier::new(),
         |_| {
             Ok(application(Launcher::new, Launcher::update, Launcher::view)

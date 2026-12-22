@@ -290,7 +290,10 @@ fn bend_imp(cr: &mut [V], ci: &mut [V], br: &[V], bi: &[V], turn: &[V], amount: 
     let (ci, br, bi, turn) = (&mut ci[..m], &br[..m], &bi[..m], &turn[..m]);
     let g = V::splat(gain);
     for c in 0..m {
-        let x = turn[c] * V::splat(amount);
+        let mut x = turn[c] * V::splat(amount);
+        for l in 0..LANES {
+            x.0[l] = x.0[l].clamp(-1.3, 1.3);
+        }
         let q = x * x;
         let cos = V::splat(1.0) - q * V::splat(0.5) + q * q * (V::splat(1.0 / 24.0) - q * V::splat(1.0 / 720.0));
         let sin = x * (V::splat(1.0) - q * V::splat(1.0 / 6.0) + q * q * (V::splat(1.0 / 120.0) - q * V::splat(1.0 / 5040.0)));

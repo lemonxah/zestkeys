@@ -1,6 +1,6 @@
 mod wav;
 use wav::save;
-use zestkeys_engine::{bowed, drums, guitar, pad, sid, synth};
+use zestkeys_engine::{bowed, drums, guitar, pad, scat, sid, synth};
 
 enum Any {
     Guitar(Box<guitar::Engine>),
@@ -9,6 +9,7 @@ enum Any {
     Pad(Box<pad::Engine>),
     Synth(Box<synth::Engine>),
     Sid(Box<sid::Engine>),
+    Scat(Box<scat::Engine>),
 }
 
 fn patch(y: &mut synth::Settings, name: &str, x: f32) {
@@ -71,6 +72,7 @@ fn main() {
     let mut p = pad::Settings::default();
     let mut y = synth::Settings::default();
     let mut c = sid::Settings::default();
+    let mut t = scat::Settings::default();
     let mut which = "steel".to_string();
     let mut events: Vec<(f64, String, f32, f32)> = Vec::new();
     for line in score.lines() {
@@ -83,7 +85,7 @@ fn main() {
             Some(&"set") => {
                 let x = v(2);
                 match f[1] {
-                    "room" => (g.room, b.room, d.room) = (x, x, x),
+                    "room" => (g.room, b.room, d.room, t.room) = (x, x, x, x),
                     "gain" => (g.gain, b.gain, d.gain) = (x, x, x),
                     "drive" => g.drive = x,
                     "position" => (g.position, b.position) = (x, x),
@@ -94,7 +96,22 @@ fn main() {
                     "pizz" => b.plucked = x > 0.0,
                     "legato" => b.legato = x > 0.0,
                     "grain" => b.grain = x,
+                    "style" => t.style = [scat::Style::Scat, scat::Style::Shuffle, scat::Style::Doo, scat::Style::Bah, scat::Style::Dat, scat::Style::Wow, scat::Style::Hum][x as usize],
+                    "singers" => t.singers = x as u8,
                     "strum" => g.strum = x,
+                    "mode" => g.mode = [guitar::Mode::Fingers, guitar::Mode::Lead, guitar::Mode::Strum, guitar::Mode::Rhythm][x as usize],
+                    "fretting" => g.fretting = x > 0.0,
+                    "stroke" => g.stroke = [guitar::Stroke::Down, guitar::Stroke::Up, guitar::Stroke::Alternate, guitar::Stroke::Keys][x as usize],
+                    "pattern" => g.pattern = x as u8,
+                    "tempo" => g.tempo = x,
+                    "slide" => g.slide = x,
+                    "squeak" => g.squeak = x,
+                    "noise" => g.noise = x,
+                    "hand" => g.hand = [guitar::Hand::Fingers, guitar::Hand::Pick, guitar::Hand::Slap][x as usize],
+                    "five" => g.five = x > 0.0,
+                    "fretless" => g.fretless = x > 0.0,
+                    "pickup" => g.pickup = x,
+                    "tone" => g.tone = x,
                     "wave" => {
                         y.wave_a = [synth::Wave::Saw, synth::Wave::Pulse, synth::Wave::Triangle, synth::Wave::Sine][(x as usize).min(3)];
                         y.wave_b = y.wave_a;
@@ -135,10 +152,11 @@ fn main() {
     events.sort_by(|a, b| a.0.total_cmp(&b.0));
     let rate = sr as f32;
     let mut e = match which.as_str() {
-        "steel" | "nylon" | "electric" => {
+        "steel" | "nylon" | "electric" | "bassguitar" => {
             g.model = match which.as_str() {
                 "steel" => guitar::Model::Steel,
                 "nylon" => guitar::Model::Nylon,
+                "bassguitar" => guitar::Model::Bass,
                 _ => guitar::Model::Electric,
             };
             Any::Guitar(Box::new(guitar::Engine::new(rate, g)))
@@ -146,6 +164,7 @@ fn main() {
         "pad" => Any::Pad(Box::new(pad::Engine::new(rate, p))),
         "synth" => Any::Synth(Box::new(synth::Engine::new(rate, y))),
         "sid" => Any::Sid(Box::new(sid::Engine::new(rate, c))),
+        "scat" => Any::Scat(Box::new(scat::Engine::new(rate, t))),
         "drums" => Any::Drums(Box::new(drums::Engine::new(rate, d))),
         name => {
             b.model = match name {
@@ -175,6 +194,7 @@ fn main() {
                 Any::Pad(e) => e.render(x, y),
                 Any::Synth(e) => e.render(x, y),
                 Any::Sid(e) => e.render(x, y),
+                Any::Scat(e) => e.render(x, y),
             }
             if end - at == 128 {
                 worst = worst.max(clock.elapsed().as_secs_f64() * sr as f64 / 128.0);
@@ -185,6 +205,7 @@ fn main() {
         match (&mut e, kind.as_str()) {
             (Any::Guitar(e), "on") => e.note_on(key, *v),
             (Any::Guitar(e), "off") => e.note_off(key),
+            (Any::Guitar(e), "show") => eprintln!("{t:.2} {:?}", (0..6).map(|i| { let x = e.string(i); (x.trunc(), (x.fract() * 100.0) as i32) }).collect::<Vec<_>>()),
             (Any::Guitar(e), "pedal") => e.sustain_pedal(*a),
             (Any::Bowed(e), "on") => e.note_on(key, *v),
             (Any::Bowed(e), "off") => e.note_off(key),
@@ -193,6 +214,8 @@ fn main() {
             (Any::Pad(e), "off") => e.note_off(key),
             (Any::Synth(e), "on") => e.note_on(key, *v),
             (Any::Synth(e), "off") => e.note_off(key),
+            (Any::Scat(e), "on") => e.note_on(key, *v),
+            (Any::Scat(e), "off") => e.note_off(key),
             (Any::Sid(e), "on") => e.note_on(key, *v),
             (Any::Sid(e), "off") => e.note_off(key),
             (Any::Drums(e), "on") => e.note_on(key, *v),

@@ -7,6 +7,9 @@ name = "ZestKeys Organ"
 [zestkeys-guitar]
 name = "ZestKeys Guitar"
 
+[zestkeys-bass]
+name = "ZestKeys Bass"
+
 [zestkeys-strings]
 name = "ZestKeys Strings"
 
@@ -15,6 +18,9 @@ name = "ZestKeys Drums"
 
 [zestkeys-pad]
 name = "ZestKeys Pad"
+
+[zestkeys-scat]
+name = "ZestKeys Scat"
 
 [zestkeys-synth]
 name = "ZestKeys Synth"

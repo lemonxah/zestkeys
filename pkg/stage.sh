@@ -22,9 +22,11 @@ for pair in \
     "Piano:Physically modelled concert grand piano" \
     "Organ:Pipe organ with three manuals and pedal" \
     "Guitar:Steel, nylon and electric guitar" \
+    "Bass:Electric bass guitar, fretted and fretless" \
     "Strings:Bowed and plucked strings, solo or section" \
     "Drums:Modelled drum kit" \
     "Pad:Layered evolving pads" \
+    "Scat:Scat singer that follows how hard you play" \
     "Synth:Virtual analogue polyphonic synthesizer" \
     "C64:SID sound chip instrument"; do
     name="${pair%%:*}"

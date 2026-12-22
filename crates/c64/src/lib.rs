@@ -376,6 +376,7 @@ impl Instrument for C64 {
                 ("release", 6.0),
                 ("echo", 0.25),
                 ("vibrato", 0.0),
+                ("gain", 2.0),
             ],
         },
         Preset {
@@ -389,6 +390,7 @@ impl Instrument for C64 {
                 ("sustain", 11.0),
                 ("echo", 0.2),
                 ("vibrato", 0.0),
+                ("gain", -1.7),
             ],
         },
         Preset {
@@ -402,6 +404,7 @@ impl Instrument for C64 {
                 ("sustain", 11.0),
                 ("echo", 0.2),
                 ("vibrato", 0.0),
+                ("gain", -2.0),
             ],
         },
         Preset {
@@ -422,6 +425,7 @@ impl Instrument for C64 {
                 ("vibrato", 0.0),
                 ("tick", 1.0),
                 ("echo", 0.0),
+                ("gain", 5.9),
             ],
         },
         Preset {
@@ -441,6 +445,7 @@ impl Instrument for C64 {
                 ("vibrato", 0.0),
                 ("echo", 0.0),
                 ("attack", 0.0),
+                ("gain", 3.9),
             ],
         },
         Preset {
@@ -456,6 +461,7 @@ impl Instrument for C64 {
                 ("glide", 0.05),
                 ("vibrato", 0.3),
                 ("echo", 0.3),
+                ("gain", 5.3),
             ],
         },
         Preset {
@@ -471,6 +477,7 @@ impl Instrument for C64 {
                 ("vibrato", 0.0),
                 ("echo", 0.35),
                 ("chips", 4.0),
+                ("gain", 3.7),
             ],
         },
         Preset {
@@ -486,6 +493,7 @@ impl Instrument for C64 {
                 ("glide", 0.06),
                 ("echo", 0.35),
                 ("tick", 1.0),
+                ("gain", 2.0),
             ],
         },
         Preset {
@@ -501,6 +509,7 @@ impl Instrument for C64 {
                 ("sustain", 12.0),
                 ("release", 8.0),
                 ("echo", 0.2),
+                ("gain", -1.5),
             ],
         },
         Preset {
@@ -513,6 +522,7 @@ impl Instrument for C64 {
                 ("vibrato", 0.25),
                 ("vibrato_delay", 0.3),
                 ("echo", 0.3),
+                ("gain", 1.2),
             ],
         },
         Preset {
@@ -532,6 +542,7 @@ impl Instrument for C64 {
                 ("cutoff", 0.6),
                 ("resonance", 2.0),
                 ("echo", 0.3),
+                ("gain", -7.4),
             ],
         },
         Preset {
@@ -549,6 +560,7 @@ impl Instrument for C64 {
                 ("vibrato", 0.0),
                 ("echo", 0.0),
                 ("velocity", 0.6),
+                ("gain", 4.3),
             ],
         },
         Preset {
@@ -564,6 +576,7 @@ impl Instrument for C64 {
                 ("vibrato", 0.0),
                 ("echo", 0.0),
                 ("velocity", 0.6),
+                ("gain", 3.7),
             ],
         },
         Preset {
@@ -579,6 +592,7 @@ impl Instrument for C64 {
                 ("release", 8.0),
                 ("vibrato", 0.0),
                 ("echo", 0.4),
+                ("gain", 5.4),
             ],
         },
         Preset {
@@ -602,6 +616,64 @@ impl Instrument for C64 {
                 ("release", 3.0),
                 ("width", 0.25),
                 ("sweep", 0.3),
+                ("gain", 1.2),
+            ],
+        },
+        Preset {
+            name: "Castle Harpsichord",
+            values: &[
+                ("width", 0.12),
+                ("sweep", 0.15),
+                ("attack", 0.0),
+                ("decay", 9.0),
+                ("sustain", 0.0),
+                ("release", 8.0),
+                ("vibrato", 0.0),
+                ("echo", 0.25),
+                ("echo_time", 0.18),
+                ("gain", 3.5),
+            ],
+        },
+        Preset {
+            name: "Chiptune Drums Bass",
+            values: &[
+                ("play", 2.0),
+                ("wave", 0.0),
+                ("width", 0.5),
+                ("sweep", 0.0),
+                ("slide", 24.0),
+                ("slide_time", 3.0),
+                ("tick", 2.0),
+                ("attack", 0.0),
+                ("decay", 8.0),
+                ("sustain", 9.0),
+                ("release", 5.0),
+                ("vibrato", 0.0),
+                ("echo", 0.0),
+                ("filter", 1.0),
+                ("cutoff", 0.5),
+                ("resonance", 6.0),
+                ("gain", 5.8),
+            ],
+        },
+        Preset {
+            name: "Title Screen",
+            values: &[
+                ("play", 3.0),
+                ("chord", 0.0),
+                ("detune", 14.0),
+                ("wave", 2.0),
+                ("filter", 1.0),
+                ("cutoff", 0.55),
+                ("resonance", 9.0),
+                ("filter_lfo", 0.4),
+                ("filter_rate", 0.15),
+                ("attack", 6.0),
+                ("decay", 10.0),
+                ("sustain", 12.0),
+                ("release", 10.0),
+                ("echo", 0.4),
+                ("spread", 1.0),
             ],
         },
     ];

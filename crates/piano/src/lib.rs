@@ -125,7 +125,7 @@ impl Instrument for Piano {
             name: "Felt",
             values: &[
                 ("hardness", -1.0), ("mic_height", 0.25), ("noise", 2.4), ("room", 0.2),
-                ("sustain", 0.8), ("gain", 5.0), ("dynamics", 0.35),
+                ("sustain", 0.8), ("gain", 0.5), ("dynamics", 0.35),
             ],
         },
         Preset {

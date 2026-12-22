@@ -15,7 +15,7 @@ const HARMONICS: usize = 40;
 const CHUNKS: usize = HARMONICS / LANES;
 const POOL: usize = 640;
 const NONE: u16 = u16::MAX;
-const OUTPUT: f32 = 0.055;
+const OUTPUT: f32 = 0.11;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Temperament {
