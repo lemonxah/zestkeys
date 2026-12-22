@@ -35,6 +35,7 @@ pub struct Board {
     mics: Mics,
     pending: usize,
     voicing: [Vec<f32>; BUSES],
+    give: [Vec<C>; BUSES],
 }
 
 impl Board {
@@ -65,6 +66,7 @@ impl Board {
             mics,
             pending: 0,
             voicing: std::array::from_fn(|_| vec![1.0; STEPS]),
+            give: std::array::from_fn(|_| vec![C(1.0, 0.0); STEPS]),
         };
         for k in 0..board.modes.len() {
             let mode = &mut board.modes[k];
@@ -89,6 +91,7 @@ impl Board {
 
     fn measure(&mut self, dt: f64) {
         let mut db = vec![[0.0f64; BUSES]; STEPS];
+        let mut raw = vec![[C::default(); BUSES]; STEPS];
         for (i, row) in db.iter_mut().enumerate() {
             let f = LOWEST * 2.0f64.powf(i as f64 / STEPS_PER_OCTAVE);
             for (j, slot) in row.iter_mut().enumerate() {
@@ -105,6 +108,11 @@ impl Board {
                 }
                 let power = sums[0].abs().powi(2) + sums[1].abs().powi(2);
                 *slot = 10.0 * (power + 1.0e-12).log10();
+                raw[i][j] = self.modes.iter().enumerate().fold(C::default(), |sum, (k, mode)| {
+                    let shape = self.gin[k / LANES][j].0[k % LANES] as f64;
+                    let decay = 7.0 + 0.024 * PI * mode.freq;
+                    sum + C(shape * shape, 0.0) / C(decay, TAU * (f - mode.freq))
+                });
             }
         }
         for j in 0..BUSES {
@@ -117,8 +125,18 @@ impl Board {
                     / (b - a + 1) as f64;
                 let fix = ((mean - db[i][j]) * EVENNESS).clamp(-14.0, 10.0);
                 self.voicing[j][i] = 10.0f64.powf(fix / 20.0) as f32;
+                let level = (a..=b).map(|q| raw[q][j].0.max(1.0e-9).ln()).sum::<f64>() / (b - a + 1) as f64;
+                self.give[j][i] = raw[i][j] * C((-level).exp(), 0.0);
             }
         }
+    }
+
+    pub fn give(&self, place: f64, freq: f64) -> C {
+        let i = ((freq / LOWEST).log2() * STEPS_PER_OCTAVE).clamp(0.0, (STEPS - 1) as f64) as usize;
+        let x = place * (BUSES - 1) as f64;
+        let j = (x as usize).min(BUSES - 2);
+        let t = x - j as f64;
+        self.give[j][i] * C(1.0 - t, 0.0) + self.give[j + 1][i] * C(t, 0.0)
     }
 
     pub fn voicing(&self, place: f64, freq: f64) -> f64 {

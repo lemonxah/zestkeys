@@ -1,20 +1,25 @@
 use super::Settings;
 use super::board::Board;
 use super::tone;
-use crate::kernels::{self, BLOCK, LANES, V};
+use crate::kernels::{self, BLOCK, BUSES, HALO, Halo, LANES, V};
 use crate::math::{C, Rng, curve, log_curve};
 use std::f64::consts::{PI, TAU};
 
 const MAX_PARTIALS: usize = 120;
 const MAX_CHUNKS: usize = MAX_PARTIALS * 3 / LANES + 1;
 const SYMPATHETIC_PARTIALS: usize = 24;
-const SYMPATHETIC_CHUNKS: usize = SYMPATHETIC_PARTIALS / LANES;
+const FIRST_DUPLEX: usize = 51;
 const CONTACT_RATE: f32 = 384_000.0;
 const LAST_DAMPED_KEY: usize = 89;
+const GIVE: f64 = 0.8;
 const SILENCE: f32 = 1.0e-11;
 
 pub fn stiffness(midi: f64, size: f64) -> f64 {
     (0.7 * (0.7 - size) * 2.0).exp() * log_curve(&tone::STIFFNESS, midi)
+}
+
+fn across(freq: f64) -> f64 {
+    (0.62 * (freq / 100.0).powf(-0.25)).min(0.85)
 }
 
 fn partial_ratio(n: f64, b: f64) -> f64 {
@@ -71,14 +76,9 @@ pub struct Voice {
     kick_i: [[V; MAX_CHUNKS]; 2],
     shape: [[V; MAX_CHUNKS]; 2],
     rate: [V; MAX_CHUNKS],
-    s_re: [V; SYMPATHETIC_CHUNKS],
-    s_im: [V; SYMPATHETIC_CHUNKS],
-    s_base_r: [V; SYMPATHETIC_CHUNKS],
-    s_base_i: [V; SYMPATHETIC_CHUNKS],
-    s_rot_r: [V; SYMPATHETIC_CHUNKS],
-    s_rot_i: [V; SYMPATHETIC_CHUNKS],
-    s_gain: [V; SYMPATHETIC_CHUNKS],
-    s_rate: [V; SYMPATHETIC_CHUNKS],
+    s_base_r: [V; HALO],
+    s_base_i: [V; HALO],
+    s_rate: [V; HALO],
     hammer: Hammer,
     hammer_mass: f32,
     felt_k: f32,
@@ -89,7 +89,6 @@ pub struct Voice {
     damper: f32,
     applied: f32,
     ringing: bool,
-    resonating: bool,
     pub level: f32,
     pub gain: f32,
     pub own: [f32; BLOCK],
@@ -185,7 +184,7 @@ fn planes(loss: f64, bridge: f64, sway: f64) -> Unison {
 impl Voice {
     pub fn new(midi: usize) -> Self {
         let z = [V::default(); MAX_CHUNKS];
-        let s = [V::default(); SYMPATHETIC_CHUNKS];
+        let s = [V::default(); HALO];
         Self {
             midi,
             chunks: 0,
@@ -201,13 +200,8 @@ impl Voice {
             kick_i: [z; 2],
             shape: [z; 2],
             rate: z,
-            s_re: s,
-            s_im: s,
             s_base_r: s,
             s_base_i: s,
-            s_rot_r: s,
-            s_rot_i: s,
-            s_gain: s,
             s_rate: s,
             hammer: Hammer {
                 active: false,
@@ -228,7 +222,6 @@ impl Voice {
             damper: 1.0,
             applied: -1.0,
             ringing: false,
-            resonating: false,
             level: 0.0,
             gain: 1.0,
             own: [0.0; BLOCK],
@@ -244,13 +237,10 @@ impl Voice {
     pub fn reset(&mut self) {
         self.re.fill(V::default());
         self.im.fill(V::default());
-        self.s_re.fill(V::default());
-        self.s_im.fill(V::default());
         self.long = [[0.0; 2]; 2];
         self.soft_knock = [0.0; 2];
         self.hammer.active = false;
         self.ringing = false;
-        self.resonating = false;
         self.level = 0.0;
         self.damper = 1.0;
         self.own.fill(0.0);
@@ -260,7 +250,7 @@ impl Voice {
         self.midi <= LAST_DAMPED_KEY
     }
 
-    pub fn build(&mut self, cfg: &Settings, sample_rate: f32, board: &Board) {
+    pub fn build(&mut self, cfg: &Settings, sample_rate: f32, board: &Board, halo: &mut Halo) {
         let m = self.midi as f64;
         let sr = sample_rate as f64;
         let dt = 1.0 / sr;
@@ -322,8 +312,13 @@ impl Voice {
         }
         self.s_base_r.fill(V::default());
         self.s_base_i.fill(V::default());
-        self.s_gain.fill(V::default());
         self.s_rate.fill(V::default());
+        for bank in [&mut halo.reach, &mut halo.back, &mut halo.shared, &mut halo.local] {
+            bank.fill(V::default());
+        }
+        let place = (m - 21.0) / 87.0 * (BUSES - 1) as f64;
+        halo.bus = (place as usize).min(BUSES - 2);
+        halo.lean = (place - halo.bus as f64) as f32;
 
         let struck = [strings as f64, (strings.max(2) - 1) as f64];
         let mut k = 0;
@@ -335,11 +330,12 @@ impl Voice {
             }
             let omega = TAU * freq;
             let loss = tone::at(&tone::LOSS, m, freq).exp() / sustain;
-            let lively = (tone::SCATTER * rng.gauss()).exp();
+            let give = board.give((m - 21.0) / 87.0, freq);
+            let lively = give.0.clamp(0.25, 4.0).powf(GIVE);
             let mobility = tone::at(&tone::BRIDGE, m, freq).exp() * lively / sustain;
             let detune: [f64; 3] =
                 std::array::from_fn(|i| omega * cents * spread[i] * 2.0f64.ln() / 1200.0);
-            let sway = 0.35 * mobility * rng.bipolar();
+            let sway = mobility * (GIVE * give.1 / give.0.max(0.25)).clamp(-0.8, 0.8);
             let u = if strings > 1 {
                 unison(&detune, strings, loss, C(mobility, sway))
             } else {
@@ -373,13 +369,47 @@ impl Voice {
             }
             if p <= SYMPATHETIC_PARTIALS && freq < 7000.0 {
                 let s = p - 1;
-                let decay = loss + 0.6 * mobility;
-                let g = (-decay * dt).exp();
+                let group = strings.max(2) as f64 * mobility;
+                let across = across(freq);
+                let turn = if rng.bipolar() < 0.0 { -1.0 } else { 1.0 };
+                let g = (-(loss + group * (1.0 - across)) * dt).exp();
                 set(&mut self.s_base_r, s, g * (omega * dt).cos());
                 set(&mut self.s_base_i, s, g * (omega * dt).sin());
-                let tilt = 1.0 / (1.0 + freq / 2500.0);
-                set(&mut self.s_gain, s, 2.0 * decay * dt * tilt);
+                let gain = 2.0 * group * dt;
+                set(&mut halo.reach, s, turn * across.sqrt());
+                set(&mut halo.back, s, turn * gain * across.sqrt());
+                set(&mut halo.shared, s, turn * gain * across);
+                set(&mut halo.local, s, -turn * gain * across);
                 set(&mut self.s_rate, s, rate * dt);
+            }
+        }
+        if self.midi >= FIRST_DUPLEX {
+            let rear = match self.midi {
+                0..=59 => 6.0,
+                60..=69 => 4.0,
+                70..=81 => 3.0,
+                _ => 2.0,
+            };
+            let parts = [(rear, 1.0), (rear, 1.0), (rear, 1.0), (2.0 * rear, 1.0), (2.0 * rear, 1.0)];
+            for (i, (ratio, part)) in parts.into_iter().enumerate() {
+                let freq = f0 * ratio * (rng.bipolar() * 10.0 / 1200.0 * 2.0f64.ln()).exp();
+                if freq > limit.min(13_000.0) {
+                    continue;
+                }
+                let s = SYMPATHETIC_PARTIALS + i;
+                let mobility = tone::at(&tone::BRIDGE, m, freq).exp() * rear * part;
+                let loss = 2.0 * tone::at(&tone::LOSS, m, freq).exp();
+                let across = across(freq);
+                let turn = if rng.bipolar() < 0.0 { -1.0 } else { 1.0 };
+                let g = (-(loss + mobility * (1.0 - across)) * dt).exp();
+                let w = TAU * freq * dt;
+                set(&mut self.s_base_r, s, g * w.cos());
+                set(&mut self.s_base_i, s, g * w.sin());
+                let gain = 2.0 * mobility * dt;
+                set(&mut halo.reach, s, turn * across.sqrt());
+                set(&mut halo.back, s, turn * gain * across.sqrt());
+                set(&mut halo.shared, s, turn * gain * across);
+                set(&mut halo.local, s, gain * (1.0 - turn * across));
             }
         }
         let chunks = k.div_ceil(LANES);
@@ -414,12 +444,19 @@ impl Voice {
         self.ringing = true;
     }
 
-    pub fn move_damper(&mut self, target: f32, samples: usize) {
+    pub fn move_damper(&mut self, target: f32, samples: usize, halo: &mut Halo) {
         let target = if self.has_damper() { target } else { 0.0 };
         let time = if target > self.damper { 0.018 } else { 0.006 };
         let step = samples as f32 * self.dt / time;
         self.damper += (target - self.damper).clamp(-step, step);
-        if self.damper == self.applied || (!self.ringing && !self.resonating && self.damper >= 1.0) {
+        let open = self.damper < 1.0 || (halo.from == 0 && halo.energy > SILENCE);
+        if !open && halo.from == 0 {
+            halo.re[..HALO - 1].fill(V::default());
+            halo.im[..HALO - 1].fill(V::default());
+        }
+        halo.from = if open { 0 } else { HALO - 1 };
+        halo.to = if self.midi >= FIRST_DUPLEX { HALO } else { HALO - 1 };
+        if self.damper == self.applied {
             return;
         }
         let c = self.chunks;
@@ -432,8 +469,8 @@ impl Voice {
             self.damper,
         );
         kernels::damp(
-            &mut self.s_rot_r,
-            &mut self.s_rot_i,
+            &mut halo.rot_r,
+            &mut halo.rot_i,
             &self.s_base_r,
             &self.s_base_i,
             &self.s_rate,
@@ -537,33 +574,5 @@ impl Voice {
             h.active = false;
         }
         mean / self.substeps as f32
-    }
-
-    pub fn resonate(&mut self, bridge: &[f32], amount: f32, out: &mut [f32]) {
-        let open = 1.0 - self.damper;
-        if open <= 0.0 && !self.resonating {
-            return;
-        }
-        let n = bridge.len();
-        let mut input = [0.0; BLOCK];
-        let mut peak = 0.0f32;
-        for s in 0..n {
-            input[s] = (bridge[s] - self.own[s]) * amount * open;
-            peak = peak.max(input[s].abs());
-        }
-        if peak < 1.0e-7 && !self.resonating {
-            return;
-        }
-        let energy = kernels::drive(
-            &mut self.s_re,
-            &mut self.s_im,
-            &self.s_rot_r,
-            &self.s_rot_i,
-            &self.s_gain,
-            &input[..n],
-            out,
-        );
-        self.resonating = energy > SILENCE;
-        self.level += energy.sqrt();
     }
 }

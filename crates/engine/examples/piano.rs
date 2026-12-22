@@ -24,6 +24,7 @@ fn main() {
                 "body" => cfg.body = v(2),
                 "noise" => cfg.noise = v(2),
                 "resonance" => cfg.resonance = v(2),
+                "duplex" => cfg.duplex = v(2),
                 "hardness" => cfg.hardness = v(2),
                 "detune" => cfg.detune = v(2),
                 "size" => cfg.size = v(2),

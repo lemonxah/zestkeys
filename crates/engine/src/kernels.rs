@@ -292,11 +292,113 @@ fn bend_imp(cr: &mut [V], ci: &mut [V], br: &[V], bi: &[V], turn: &[V], amount: 
     for c in 0..m {
         let x = turn[c] * V::splat(amount);
         let q = x * x;
-        let cos = V::splat(1.0) - q * V::splat(0.5) + q * q * V::splat(1.0 / 24.0);
-        let sin = x * (V::splat(1.0) - q * V::splat(1.0 / 6.0) + q * q * V::splat(1.0 / 120.0));
+        let cos = V::splat(1.0) - q * V::splat(0.5) + q * q * (V::splat(1.0 / 24.0) - q * V::splat(1.0 / 720.0));
+        let sin = x * (V::splat(1.0) - q * V::splat(1.0 / 6.0) + q * q * (V::splat(1.0 / 120.0) - q * V::splat(1.0 / 5040.0)));
         cr[c] = (br[c] * cos - bi[c] * sin) * g;
         ci[c] = (br[c] * sin + bi[c] * cos) * g;
     }
 }
 
 dispatch!(bend, bend_imp, (cr: &mut [V], ci: &mut [V], br: &[V], bi: &[V], turn: &[V], amount: f32, gain: f32));
+
+pub const HALO: usize = 4;
+
+pub struct Halo {
+    pub re: [V; HALO],
+    pub im: [V; HALO],
+    pub rot_r: [V; HALO],
+    pub rot_i: [V; HALO],
+    pub reach: [V; HALO],
+    pub back: [V; HALO],
+    pub shared: [V; HALO],
+    pub local: [V; HALO],
+    pub own: [f32; BLOCK],
+    pub from: usize,
+    pub to: usize,
+    pub bus: usize,
+    pub lean: f32,
+    pub energy: f32,
+}
+
+impl Halo {
+    pub fn new() -> Self {
+        let z = [V::default(); HALO];
+        Self {
+            re: z,
+            im: z,
+            rot_r: z,
+            rot_i: z,
+            reach: z,
+            back: z,
+            shared: z,
+            local: z,
+            own: [0.0; BLOCK],
+            from: 0,
+            to: 0,
+            bus: 0,
+            lean: 0.0,
+            energy: 0.0,
+        }
+    }
+}
+
+#[inline(always)]
+fn couple_imp(
+    halos: &mut [Halo],
+    bridge: &[f32],
+    strings: f32,
+    duplex: f32,
+    out: &mut [[f32; BLOCK]; BUSES],
+) {
+    let amount = [strings, strings, strings, duplex];
+    let mut load = 0.0;
+    let mut give = [0.0f32; BUSES];
+    for h in halos.iter() {
+        for c in h.from..h.to {
+            load += (h.reach[c] * h.back[c]).sum();
+            let g = h.back[c].sum() * amount[c];
+            give[h.bus] += g * (1.0 - h.lean);
+            give[h.bus + 1] += g * h.lean;
+        }
+    }
+    let ease = 1.0 / (1.0 + load);
+    let mut pull = 0.0f32;
+    for (s, x) in bridge.iter().enumerate() {
+        let mut motion = V::default();
+        let mut acc = [V::default(); BUSES];
+        let shared = V::splat(*x);
+        let last = V::splat(pull);
+        for h in halos.iter_mut() {
+            let own = V::splat(h.own[s]);
+            let mut sum = V::default();
+            for c in h.from..h.to {
+                let r = h.re[c] - h.back[c] * last;
+                let i = h.im[c];
+                let push = h.shared[c] * shared + h.local[c] * own;
+                let nr = r * h.rot_r[c] - i * h.rot_i[c] - push;
+                h.im[c] = r * h.rot_i[c] + i * h.rot_r[c];
+                h.re[c] = nr;
+                motion = motion + nr * h.reach[c];
+                sum = sum + nr * V::splat(amount[c]);
+            }
+            acc[h.bus] = acc[h.bus] + sum * V::splat(1.0 - h.lean);
+            acc[h.bus + 1] = acc[h.bus + 1] + sum * V::splat(h.lean);
+        }
+        pull = motion.sum() * ease;
+        for j in 0..BUSES {
+            out[j][s] += acc[j].sum() - pull * give[j];
+        }
+    }
+    let last = V::splat(pull);
+    for h in halos.iter_mut() {
+        h.energy = 0.0;
+        for c in h.from..h.to {
+            let (r, i, e) = flushed(h.re[c] - h.back[c] * last, h.im[c]);
+            h.re[c] = r;
+            h.im[c] = i;
+            h.energy += e;
+        }
+    }
+}
+
+dispatch!(couple, couple_imp, (halos: &mut [Halo], bridge: &[f32], strings: f32, duplex: f32, out: &mut [[f32; BLOCK]; BUSES]));

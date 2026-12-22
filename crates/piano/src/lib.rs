@@ -24,6 +24,8 @@ pub struct PianoParams {
     tuning: FloatParam,
     #[id = "resonance"]
     resonance: FloatParam,
+    #[id = "duplex"]
+    duplex: FloatParam,
     #[id = "body"]
     body: FloatParam,
     #[id = "noise"]
@@ -55,6 +57,7 @@ impl Default for PianoParams {
             size: percent("Piano Size", d.size, 1.0),
             tuning: linear("Concert Pitch", d.tuning, 415.0, 466.0, " Hz"),
             resonance: percent("Sympathetic Resonance", d.resonance, 3.0),
+            duplex: percent("Duplex Scale", d.duplex, 3.0),
             body: percent("Soundboard", d.body, 1.0),
             noise: percent("Mechanical Noise", d.noise, 3.0),
             width: percent("Stereo Width", d.width, 1.5),
@@ -78,6 +81,7 @@ fn settings(p: &PianoParams) -> Settings {
         size: p.size.value(),
         tuning: p.tuning.value(),
         resonance: p.resonance.value(),
+        duplex: p.duplex.value(),
         body: p.body.value(),
         noise: p.noise.value(),
         width: p.width.value(),
@@ -172,6 +176,7 @@ impl Instrument for Piano {
                             Knob("detune", "Unison detune"),
                             Knob("size", "Piano size"),
                             Knob("resonance", "Resonance"),
+                            Knob("duplex", "Duplex"),
                             Knob("tuning", "Pitch"),
                         ],
                     },
