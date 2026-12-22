@@ -23,14 +23,12 @@ fn patch(name: &str) -> Option<()> {
         }
     }
     let inputs = find("midi", PortFlags::IS_INPUT);
-    let input = inputs.first()?;
-    if !wired(input) {
-        let devices =
-            client.ports(None, Some("midi"), PortFlags::IS_OUTPUT | PortFlags::IS_PHYSICAL);
-        for device in devices {
-            if !device.to_lowercase().contains("midi through") {
-                let _ = client.connect_ports_by_name(&device, input);
-            }
+    let input = client.port_by_name(inputs.first()?)?;
+    let devices = client.ports(None, Some("midi"), PortFlags::IS_OUTPUT | PortFlags::IS_PHYSICAL);
+    for device in devices {
+        let through = device.to_lowercase().contains("midi through");
+        if !through && !input.is_connected_to(&device).unwrap_or(false) {
+            let _ = client.connect_ports_by_name(&device, inputs.first()?);
         }
     }
     Some(())
