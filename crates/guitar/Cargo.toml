@@ -1,0 +1,19 @@
+[package]
+name = "zestkeys-guitar"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lib]
+name = "zestkeys_guitar"
+crate-type = ["cdylib", "lib"]
+
+[[bin]]
+name = "zestkeys-guitar-standalone"
+path = "src/main.rs"
+
+[dependencies]
+nice-plug = { version = "0.4.2", features = ["standalone"] }
+
+zestkeys-engine = { path = "../engine" }
+zestkeys-shell = { path = "../shell" }

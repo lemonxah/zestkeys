@@ -1,0 +1,1217 @@
+use crate::backdrop::{self, Picker};
+use crate::stage::{Backdrop, Overlay, Screen, Stage, components};
+use crate::{
+    Control, DETAILS, FIRST_PIANO_KEY, LAST_PIANO_KEY, Layout, PresetValues, Scene, Shared, clock,
+};
+use nice_plug::editor::dpi::LogicalSize;
+use nice_plug::params::internals::ParamPtr;
+use nice_plug::prelude::{Params, ResizeHint};
+use nice_plug_iced::iced::{
+    self, Color, Element, Fill, Pixels, Point, Radians, Rectangle, Renderer, Size, Subscription,
+    Theme, Vector, alignment, mouse,
+    theme::Style,
+    widget::{canvas, shader::Shader, stack},
+    widget::canvas::{Action, Canvas, Event, Frame, Geometry, LineCap, Path, Stroke, Text, path},
+};
+use nice_plug_iced::{IcedNiceContext, PersistentState};
+use std::sync::Arc;
+use std::sync::atomic::Ordering::Relaxed;
+use std::time::{Duration, Instant};
+
+pub const WIDTH: f32 = 1200.0;
+pub const HEIGHT: f32 = 780.0;
+pub const SIZE: LogicalSize<f32> = LogicalSize::new(WIDTH, HEIGHT);
+pub const RESIZE: ResizeHint =
+    ResizeHint::resizable().with_min_logical_size(LogicalSize::new(800.0, 520.0));
+
+const HEADER: f32 = 62.0;
+const SCENE_TALL: f32 = 252.0;
+const SCENE_SHORT: f32 = 118.0;
+const KEYS: Rectangle = Rectangle { x: 20.0, y: 646.0, width: WIDTH - 40.0, height: 98.0 };
+const MARGIN: f32 = 20.0;
+const SPAN: f32 = WIDTH - 40.0;
+const STAGE: Rectangle = Rectangle { x: 262.0, y: 14.0, width: 160.0, height: 34.0 };
+const CELL: Size = Size { width: 82.0, height: 92.0 };
+const START: f32 = 0.75 * std::f32::consts::PI;
+const SWEEP: f32 = 1.5 * std::f32::consts::PI;
+
+const INK: Color = Color::from_rgb(0.055, 0.058, 0.066);
+const PLATE: Color = Color::from_rgb(0.088, 0.093, 0.105);
+const RIDGE: Color = Color::from_rgb(0.16, 0.168, 0.187);
+const BONE: Color = Color::from_rgb(0.93, 0.915, 0.88);
+const ASH: Color = Color::from_rgb(0.60, 0.61, 0.63);
+
+pub struct EditorState {
+    pub _keep: Arc<dyn Params>,
+    pub map: Vec<(String, ParamPtr, String)>,
+    pub shared: Arc<Shared>,
+    pub layout: Arc<Layout>,
+    pub presets: Arc<PresetValues>,
+    pub names: Vec<&'static str>,
+    pub page: usize,
+    pub stage: Stage,
+    pub picker: Picker,
+    pub on_stage: bool,
+    pub seen: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum Message {
+    Poll,
+    Resized,
+    Begin(usize),
+    Set(usize, f32),
+    End(usize),
+    Once(usize, f32),
+    Preset(usize),
+    Page(usize),
+    Manual(u8),
+    Stage(bool),
+    Tint,
+    Backdrop,
+    Overlay,
+    Speed,
+    Keys,
+    Load,
+}
+
+struct Cell {
+    area: Rectangle,
+    control: Control,
+    param: usize,
+    level: Option<usize>,
+}
+
+struct Plate {
+    area: Rectangle,
+    title: &'static str,
+}
+
+pub struct Gui {
+    state: PersistentState<EditorState>,
+    ctx: IcedNiceContext,
+    cells: Vec<Cell>,
+    plates: Vec<Plate>,
+    shown: Shown,
+}
+
+#[derive(Clone)]
+struct Shown {
+    glow: [f32; 128],
+    held: [f32; 128],
+    detail: [f32; DETAILS],
+    peak: [f32; 2],
+    voices: u32,
+    last_cc: Option<(u8, u8)>,
+}
+
+fn with_alpha(c: Color, a: f32) -> Color {
+    Color { a, ..c }
+}
+
+fn blend(a: Color, b: Color, t: f32) -> Color {
+    Color::from_rgb(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t)
+}
+
+impl Gui {
+    fn remember(&self) {
+        let stage = &self.state.stage;
+        backdrop::save(&stage.options, stage.photo.as_ref().map(|p| p.path.as_path()));
+    }
+
+    fn scene(&self) -> Rectangle {
+        let tall = self.state.layout.scene == Scene::Screen;
+        let height = if self.state.layout.pages.len() > 1 && !tall { SCENE_SHORT } else { SCENE_TALL };
+        Rectangle { x: 0.0, y: HEADER, width: WIDTH, height }
+    }
+
+    fn panel(&self) -> f32 {
+        let scene = self.scene();
+        scene.y + scene.height + 16.0
+    }
+
+    pub fn new(state: PersistentState<EditorState>, ctx: IcedNiceContext) -> Self {
+        let mut gui = Self {
+            state,
+            ctx,
+            cells: Vec::new(),
+            plates: Vec::new(),
+            shown: Shown { glow: [0.0; 128], held: [0.0; 128], detail: [0.0; DETAILS], peak: [0.0; 2], voices: 0, last_cc: None },
+        };
+        let saved = backdrop::restore(&mut gui.state.stage.options);
+        if let Some(path) = saved {
+            gui.state.picker.load(path);
+        }
+        gui.arrange();
+        gui
+    }
+
+    fn find(&self, id: &str) -> usize {
+        self.state.map.iter().position(|(i, _, _)| i == id).unwrap_or(0)
+    }
+
+    fn arrange(&mut self) {
+        let layout = self.state.layout.clone();
+        let top = self.panel() + if layout.pages.len() > 1 { 38.0 } else { 0.0 };
+        let (mut x, mut y) = (MARGIN, top);
+        let mut tall = 0.0f32;
+        let mut cells = Vec::new();
+        let mut plates = Vec::new();
+        for section in &layout.pages[self.state.page.min(layout.pages.len() - 1)].sections {
+            let rows = section.controls.len().div_ceil(section.columns);
+            let width = section.columns as f32 * CELL.width + 20.0;
+            let height = rows as f32 * CELL.height + 34.0;
+            if x + width > MARGIN + SPAN + 1.0 {
+                x = MARGIN;
+                y += tall + 12.0;
+                tall = 0.0;
+            }
+            plates.push(Plate {
+                area: Rectangle { x, y, width, height },
+                title: section.title,
+            });
+            for (i, control) in section.controls.iter().enumerate() {
+                let column = (i % section.columns) as f32;
+                let row = (i / section.columns) as f32;
+                let (id, level) = match control {
+                    Control::Knob(id, _) | Control::Switch(id, _) | Control::Choice(id, _) => {
+                        (*id, None)
+                    }
+                    Control::Stop { id, level, .. } => (*id, Some(self.find(level))),
+                };
+                cells.push(Cell {
+                    area: Rectangle {
+                        x: x + 10.0 + column * CELL.width,
+                        y: y + 28.0 + row * CELL.height,
+                        width: CELL.width,
+                        height: CELL.height,
+                    },
+                    control: *control,
+                    param: self.find(id),
+                    level,
+                });
+            }
+            x += width + 12.0;
+            tall = tall.max(height);
+        }
+        self.cells = cells;
+        self.plates = plates;
+    }
+
+    pub fn theme(&self) -> Option<Theme> {
+        Some(Theme::Dark)
+    }
+
+    pub fn style(&self, _theme: &Theme) -> Style {
+        let clear = self.state.on_stage && self.state.stage.options.overlay == Overlay::Transparent;
+        Style {
+            background_color: if clear { Color::TRANSPARENT } else { INK },
+            text_color: BONE,
+        }
+    }
+
+    pub fn scale_factor(&self) -> f32 {
+        self.ctx.user_scale_factor()
+    }
+
+    pub fn subscription(&self) -> Subscription<Message> {
+        Subscription::batch(vec![
+            iced::poll_events().map(|_| Message::Poll),
+            iced::window_resized().map(|_| Message::Resized),
+        ])
+    }
+
+    fn write(&self, param: usize, value: f32) {
+        let ptr = self.state.map[param].1;
+        unsafe { self.ctx.nice_context.raw_set_parameter_normalized(ptr, value) };
+    }
+
+    fn gesture(&self, param: usize, open: bool) {
+        let ptr = self.state.map[param].1;
+        unsafe {
+            if open {
+                self.ctx.nice_context.raw_begin_set_parameter(ptr);
+            } else {
+                self.ctx.nice_context.raw_end_set_parameter(ptr);
+            }
+        }
+    }
+
+    fn once(&self, param: usize, value: f32) {
+        self.gesture(param, true);
+        self.write(param, value);
+        self.gesture(param, false);
+    }
+
+    pub fn update(&mut self, message: Message) {
+        let shared = self.state.shared.clone();
+        match message {
+            Message::Poll => {
+                for (w, word) in shared.moved.iter().enumerate() {
+                    let mut bits = word.swap(0, Relaxed);
+                    while bits != 0 {
+                        let param = w * 64 + bits.trailing_zeros() as usize;
+                        bits &= bits - 1;
+                        if let Some((_, ptr, _)) = self.state.map.get(param) {
+                            self.once(param, unsafe { ptr.unmodulated_normalized_value() });
+                        }
+                    }
+                }
+                let raw = shared.last_cc.swap(u32::MAX, Relaxed);
+                if raw != u32::MAX {
+                    let cc = (raw >> 8) as u8;
+                    self.shown.last_cc = Some((cc, raw as u8));
+                }
+                for (shown, glow) in self.shown.glow.iter_mut().zip(&shared.glow) {
+                    let now = glow.load(Relaxed) as f32 / 255.0;
+                    *shown = now.max(*shown * 0.8);
+                }
+                for (shown, held) in self.shown.held.iter_mut().zip(&shared.held) {
+                    let now = held.load(Relaxed) as f32 / 127.0;
+                    *shown = if now > 0.0 { 0.55 + 0.45 * now } else { *shown * 0.55 };
+                }
+                for (shown, detail) in self.shown.detail.iter_mut().zip(&shared.detail) {
+                    *shown = f32::from_bits(detail.load(Relaxed));
+                }
+                let mut seen = self.state.seen;
+                let stage = &mut self.state.stage;
+                shared.read(&mut seen, |e| {
+                    if e.velocity > 0 {
+                        stage.press(e.key, e.velocity as f32 / 127.0, e.time);
+                    } else {
+                        stage.release(e.key, e.time);
+                    }
+                });
+                stage.tidy(clock());
+                self.state.seen = seen;
+                if let Some((photo, chosen)) = self.state.picker.take() {
+                    self.state.stage.photo = Some(photo);
+                    if chosen {
+                        self.state.stage.options.backdrop = Backdrop::Image;
+                        self.remember();
+                    }
+                }
+                for (shown, peak) in self.shown.peak.iter_mut().zip(&shared.peak) {
+                    *shown = f32::from_bits(peak.load(Relaxed));
+                }
+                self.shown.voices = shared.voices.load(Relaxed);
+            }
+            Message::Resized => self.ctx.sync_window_size(),
+            Message::Begin(p) => self.gesture(p, true),
+            Message::Set(p, v) => self.write(p, v),
+            Message::End(p) => self.gesture(p, false),
+            Message::Once(p, v) => self.once(p, v),
+            Message::Preset(i) => {
+                let presets = self.state.presets.clone();
+                if let Some(values) = presets.0.get(i) {
+                    for (param, value) in values {
+                        self.once(*param, *value);
+                    }
+                    shared.preset.store(i as i32, Relaxed);
+                }
+            }
+            Message::Page(p) => {
+                self.state.page = p;
+                self.arrange();
+            }
+            Message::Manual(m) => shared.manual.store(m, Relaxed),
+            Message::Stage(on) => self.state.on_stage = on,
+            Message::Tint => {
+                let o = &mut self.state.stage.options;
+                o.tint = o.tint.next();
+                self.remember();
+            }
+            Message::Load => self.state.picker.ask(),
+            Message::Backdrop => {
+                let image = self.state.stage.photo.is_some();
+                let o = &mut self.state.stage.options;
+                o.backdrop = o.backdrop.next(image);
+                self.remember();
+            }
+            Message::Overlay => {
+                let o = &mut self.state.stage.options;
+                o.overlay = o.overlay.next();
+            }
+            Message::Keys => {
+                let o = &mut self.state.stage.options;
+                o.keys = !o.keys;
+                self.remember();
+            }
+            Message::Speed => {
+                let o = &mut self.state.stage.options;
+                o.speed = if o.speed > 300.0 { 90.0 } else { o.speed * 1.4 };
+                self.remember();
+            }
+        }
+    }
+
+    pub fn view(&self) -> Element<'_, Message> {
+        let face = Canvas::new(self).width(Fill).height(Fill);
+        if !self.state.on_stage {
+            return face.into();
+        }
+        let screen = Screen(move |bounds: Rectangle| {
+            let frame = self.frame(bounds);
+            self.state.stage.picture(clock(), components(self.accent()), frame.keys.y, WIDTH, |key| {
+                let area = Self::key_area(key, frame.keys);
+                (area.x, area.width, Self::is_black(key))
+            })
+        });
+        stack![Shader::new(screen).width(Fill).height(Fill), face].into()
+    }
+
+    fn frame(&self, bounds: Rectangle) -> View {
+        if self.state.on_stage {
+            let k = bounds.width / WIDTH;
+            let height = bounds.height / k;
+            let shown = self.state.stage.options.keys;
+            let tall = if shown { (height * 0.2).min(128.0) } else { 0.0 };
+            View {
+                k,
+                offset: Vector::ZERO,
+                keys: Rectangle { x: 0.0, y: height - tall, width: WIDTH, height: tall },
+            }
+        } else {
+            let k = (bounds.width / WIDTH).min(bounds.height / HEIGHT);
+            View {
+                k,
+                offset: Vector::new(
+                    (bounds.width - WIDTH * k) * 0.5,
+                    (bounds.height - HEIGHT * k) * 0.5,
+                ),
+                keys: KEYS,
+            }
+        }
+    }
+
+    fn stage_tab(i: usize) -> Rectangle {
+        Rectangle { x: 14.0 + i as f32 * 168.0, y: 14.0, width: 162.0, height: 30.0 }
+    }
+
+    fn accent(&self) -> Color {
+        let [r, g, b] = self.state.layout.accent;
+        Color::from_rgb(r, g, b)
+    }
+
+    fn value(&self, param: usize) -> f32 {
+        unsafe { self.state.map[param].1.unmodulated_normalized_value() }
+    }
+
+    fn page_tab(&self, i: usize) -> Rectangle {
+        Rectangle { x: MARGIN + i as f32 * 138.0, y: self.panel(), width: 130.0, height: 28.0 }
+    }
+
+    fn manual_tab(&self, i: usize) -> Rectangle {
+        let n = self.state.layout.manuals.len() as f32;
+        Rectangle {
+            x: MARGIN + SPAN - (n - i as f32) * 92.0 + 8.0,
+            y: self.panel(),
+            width: 84.0,
+            height: 28.0,
+        }
+    }
+
+    fn preset_arrow(&self, side: usize) -> Rectangle {
+        Rectangle { x: [440.0, 726.0][side], y: 16.0, width: 34.0, height: 30.0 }
+    }
+
+    fn is_black(key: u8) -> bool {
+        matches!(key % 12, 1 | 3 | 6 | 8 | 10)
+    }
+
+    fn key_area(key: u8, keys: Rectangle) -> Rectangle {
+        let whites = |to: u8| (FIRST_PIANO_KEY..to).filter(|k| !Self::is_black(*k)).count() as f32;
+        let w = keys.width / 52.0;
+        let x = keys.x + whites(key) * w;
+        if Self::is_black(key) {
+            Rectangle { x: x - w * 0.31, y: keys.y, width: w * 0.62, height: keys.height * 0.63 }
+        } else {
+            Rectangle { x, y: keys.y, width: w - 1.0, height: keys.height }
+        }
+    }
+
+    fn key_at(&self, p: Point, keys: Rectangle) -> Option<(u8, f32)> {
+        let hit = |black: bool| {
+            (FIRST_PIANO_KEY..=LAST_PIANO_KEY)
+                .filter(|k| Self::is_black(*k) == black)
+                .find(|k| Self::key_area(*k, keys).contains(p))
+        };
+        let key = hit(true).or_else(|| hit(false))?;
+        let area = Self::key_area(key, keys);
+        Some((key, (0.25 + 0.75 * (p.y - area.y) / area.height).clamp(0.05, 1.0)))
+    }
+
+    fn play(&self, key: Option<(u8, f32)>, state: &mut Interaction) {
+        let next = key.map(|(k, _)| k);
+        if state.key == next {
+            return;
+        }
+        if let Some(old) = state.key {
+            self.state.shared.touch[old as usize].store(0, Relaxed);
+        }
+        if let Some((k, v)) = key {
+            self.state.shared.touch[k as usize].store((v * 127.0) as u8, Relaxed);
+        }
+        state.key = next;
+    }
+
+    fn tick(&self, param: usize, forward: bool) -> f32 {
+        let now = self.value(param);
+        match unsafe { self.state.map[param].1.step_count() } {
+            Some(n) if n > 0 => {
+                let step = (now * n as f32).round() as usize;
+                let next = if forward { (step + 1) % (n + 1) } else { (step + n) % (n + 1) };
+                next as f32 / n as f32
+            }
+            _ => now,
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Interaction {
+    drag: Option<Drag>,
+    key: Option<u8>,
+    playing: bool,
+    fine: bool,
+    click: Option<(usize, Instant)>,
+    moved: Option<Instant>,
+}
+
+struct View {
+    k: f32,
+    offset: Vector,
+    keys: Rectangle,
+}
+
+struct Drag {
+    param: usize,
+    from: f32,
+    value: f32,
+}
+
+struct Pen<'a> {
+    frame: &'a mut Frame,
+}
+
+impl Pen<'_> {
+    fn fill(&mut self, r: Rectangle, radius: f32, c: Color) {
+        let path = Path::rounded_rectangle(r.position(), r.size(), radius.into());
+        self.frame.fill(&path, c);
+    }
+
+    fn arc(&mut self, centre: Point, radius: f32, from: f32, to: f32, c: Color, width: f32) {
+        if to - from < 0.01 {
+            return;
+        }
+        let path = Path::new(|b| {
+            b.arc(path::Arc {
+                center: centre,
+                radius,
+                start_angle: Radians(from),
+                end_angle: Radians(to),
+            })
+        });
+        let stroke = Stroke::default()
+            .with_color(c)
+            .with_width(width)
+            .with_line_cap(LineCap::Round);
+        self.frame.stroke(&path, stroke);
+    }
+
+    fn line(&mut self, a: Point, b: Point, c: Color, width: f32) {
+        self.frame
+            .stroke(&Path::line(a, b), Stroke::default().with_color(c).with_width(width));
+    }
+
+    fn text(&mut self, s: impl Into<String>, at: Point, size: f32, c: Color, x: Align) {
+        self.write(s, at, size, c, x, iced::Font::default());
+    }
+
+    fn pixel(&mut self, s: impl Into<String>, at: Point, c: Color, x: Align) {
+        let font = iced::Font { weight: iced::font::Weight::Bold, ..iced::Font::MONOSPACE };
+        self.write(s, at, 15.0, c, x, font);
+    }
+
+    fn write(&mut self, s: impl Into<String>, at: Point, size: f32, c: Color, x: Align, font: iced::Font) {
+        self.frame.fill_text(Text {
+            font,
+            content: s.into(),
+            position: at,
+            color: c,
+            size: Pixels(size),
+            align_x: match x {
+                Align::Left => iced::widget::text::Alignment::Left,
+                Align::Centre => iced::widget::text::Alignment::Center,
+                Align::Right => iced::widget::text::Alignment::Right,
+            },
+            align_y: alignment::Vertical::Center,
+            ..Text::default()
+        });
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Align {
+    Left,
+    Centre,
+    Right,
+}
+
+impl Gui {
+    fn draw_header(&self, pen: &mut Pen) {
+        let accent = self.accent();
+        pen.text("ZESTKEYS", Point::new(22.0, 22.0), 12.0, accent, Align::Left);
+        pen.text(self.state.layout.title, Point::new(21.0, 42.0), 22.0, BONE, Align::Left);
+        pen.fill(STAGE, 6.0, with_alpha(accent, 0.18));
+        pen.text("Stage view", STAGE.center(), 14.0, BONE, Align::Centre);
+        let slot = Rectangle { x: 440.0, y: 14.0, width: 320.0, height: 34.0 };
+        pen.fill(slot, 6.0, PLATE);
+        for (side, tip) in [(0, -1.0f32), (1, 1.0)] {
+            let c = self.preset_arrow(side).center();
+            let arrow = Path::new(|b| {
+                b.move_to(Point::new(c.x + tip * 5.0, c.y));
+                b.line_to(Point::new(c.x - tip * 3.5, c.y - 6.0));
+                b.line_to(Point::new(c.x - tip * 3.5, c.y + 6.0));
+                b.close();
+            });
+            pen.frame.fill(&arrow, BONE);
+        }
+        let preset = self.state.shared.preset.load(Relaxed).max(0) as usize;
+        let name = self.state.names.get(preset).copied().unwrap_or("");
+        pen.text(name, slot.center(), 15.0, BONE, Align::Centre);
+        pen.text(
+            format!("{} sounding", self.shown.voices),
+            Point::new(WIDTH - 200.0, 31.0),
+            12.0,
+            ASH,
+            Align::Right,
+        );
+        for side in 0..2 {
+            let r = Rectangle {
+                x: WIDTH - 180.0,
+                y: 24.0 + side as f32 * 9.0,
+                width: 158.0,
+                height: 5.0,
+            };
+            pen.fill(r, 2.0, RIDGE);
+            let db = 20.0 * self.shown.peak[side].max(1.0e-6).log10();
+            let t = ((db + 54.0) / 54.0).clamp(0.0, 1.0);
+            let c = if db > -1.0 { Color::from_rgb(0.92, 0.34, 0.25) } else { accent };
+            if t > 0.02 {
+                pen.fill(Rectangle { width: r.width * t, ..r }, 2.0, c);
+            }
+        }
+    }
+
+    fn draw_scene(&self, pen: &mut Pen) {
+        let scene = self.scene();
+        let accent = self.accent();
+        let (low, high) = self.state.layout.range;
+        pen.fill(scene, 0.0, Color::from_rgb(0.036, 0.038, 0.044));
+        let count = (high - low) as f32 + 1.0;
+        match self.state.layout.scene {
+            Scene::Strings => {
+                for key in low..=high {
+                    let t = (key - low) as f32 / count;
+                    let area = Self::key_area(key, KEYS);
+                    let x = area.x + area.width * 0.5;
+                    let glow = self.shown.glow[key as usize];
+                    let length = scene.height * (0.80 * (1.0 - t).powf(0.75) + 0.14);
+                    let bottom = scene.y + scene.height;
+                    let top = bottom - length;
+                    let copper = Color::from_rgb(0.55, 0.36, 0.24);
+                    let steel = Color::from_rgb(0.46, 0.48, 0.52);
+                    let base = if t < 0.3 { copper } else { steel };
+                    let c = with_alpha(blend(base, accent, glow), 0.4 + 0.6 * glow);
+                    let width = (2.4 * (1.0 - t)).max(0.9);
+                    let swing = glow * 5.0;
+                    let string = |bow: f32| {
+                        Path::new(|b| {
+                            b.move_to(Point::new(x, top));
+                            b.quadratic_curve_to(
+                                Point::new(x + bow, (top + bottom) * 0.5),
+                                Point::new(x, bottom),
+                            );
+                        })
+                    };
+                    if swing > 0.3 {
+                        for bow in [-swing, swing] {
+                            pen.frame.stroke(
+                                &string(bow),
+                                Stroke::default().with_color(c).with_width(width * 0.7),
+                            );
+                        }
+                    } else {
+                        pen.line(Point::new(x, top), Point::new(x, bottom), c, width);
+                    }
+                    pen.frame.fill(&Path::circle(Point::new(x, top), 1.8), with_alpha(BONE, 0.5));
+                }
+            }
+            Scene::Pipes => {
+                for key in low..=high {
+                    let i = key - low;
+                    let rank = if i % 2 == 0 { i as f32 / 2.0 } else { count - 1.0 - i as f32 / 2.0 };
+                    let t = i as f32 / count;
+                    let step = (scene.width - 40.0) / count;
+                    let x = 20.0 + (rank.round() + 0.5) * step;
+                    let glow = self.shown.glow[key as usize];
+                    let height = scene.height * (0.9 * 2.0f32.powf(-t * 1.9) + 0.03);
+                    let width = step * (0.86 - 0.42 * t);
+                    let bottom = scene.y + scene.height;
+                    let tin = Color::from_rgb(0.40, 0.42, 0.45);
+                    let body = blend(tin, accent, glow * 0.9);
+                    let mouth = bottom - 20.0;
+                    pen.fill(
+                        Rectangle { x: x - width / 2.0, y: bottom - height, width, height: height - 20.0 },
+                        1.5,
+                        body,
+                    );
+                    pen.fill(
+                        Rectangle {
+                            x: x - width * 0.32,
+                            y: bottom - height + 2.0,
+                            width: width * 0.16,
+                            height: height - 28.0,
+                        },
+                        0.5,
+                        with_alpha(BONE, 0.22),
+                    );
+                    let foot = Path::new(|b| {
+                        b.move_to(Point::new(x - width / 2.0, mouth));
+                        b.line_to(Point::new(x + width / 2.0, mouth));
+                        b.line_to(Point::new(x + 1.2, bottom));
+                        b.line_to(Point::new(x - 1.2, bottom));
+                        b.close();
+                    });
+                    pen.frame.fill(&foot, blend(body, INK, 0.35));
+                    pen.fill(
+                        Rectangle { x: x - width * 0.32, y: mouth - 4.5, width: width * 0.64, height: 3.5 },
+                        1.0,
+                        blend(INK, BONE, glow),
+                    );
+                }
+            }
+            Scene::Frets { open } => {
+                let (left, right) = (60.0, WIDTH - 60.0);
+                let fret = |n: f32| left + (right - left) * (1.0 - 2.0f32.powf(-n / 12.0)) / 0.78;
+                let neck = Rectangle {
+                    x: left,
+                    y: scene.y + 9.0,
+                    width: right - left,
+                    height: scene.height - 18.0,
+                };
+                pen.fill(neck, 3.0, Color::from_rgb(0.135, 0.092, 0.066));
+                for n in 0..=24 {
+                    let x = fret(n as f32);
+                    if x <= right {
+                        let nut = n == 0;
+                        let c = if nut { BONE } else { Color::from_rgb(0.45, 0.44, 0.42) };
+                        let (a, b) = (neck.y, neck.y + neck.height);
+                        pen.line(Point::new(x, a), Point::new(x, b), c, if nut { 4.0 } else { 1.6 });
+                    }
+                    if matches!(n, 3 | 5 | 7 | 9 | 12 | 15 | 17 | 19 | 21) {
+                        let x = (fret(n as f32 - 1.0) + x) * 0.5;
+                        let dot = Path::circle(Point::new(x, neck.center_y()), 4.0);
+                        pen.frame.fill(&dot, with_alpha(BONE, 0.35));
+                    }
+                }
+                let gap = neck.height / open.len() as f32;
+                for i in 0..open.len() {
+                    let y = neck.y + (open.len() - 1 - i) as f32 * gap + gap * 0.5;
+                    let raw = self.shown.detail[i];
+                    let (stop, glow) = (raw.trunc(), raw.fract().abs());
+                    let steel = Color::from_rgb(0.66, 0.66, 0.68);
+                    let c = blend(steel, accent, glow);
+                    let width = 1.0 + 1.9 * (1.0 - i as f32 / open.len() as f32);
+                    let x = fret((stop - 0.45).max(0.0)).min(right);
+                    pen.line(Point::new(left - 40.0, y), Point::new(x, y), steel, width);
+                    let swing = (clock() as f32 * 70.0 + i as f32).sin() * glow * 5.0;
+                    let string = Path::new(|b| {
+                        b.move_to(Point::new(x, y));
+                        b.quadratic_curve_to(
+                            Point::new((x + WIDTH) * 0.5, y + swing),
+                            Point::new(WIDTH, y),
+                        );
+                    });
+                    pen.frame.stroke(&string, Stroke::default().with_color(c).with_width(width));
+                    if glow > 0.08 && stop > 0.0 {
+                        pen.frame.fill(&Path::circle(Point::new(x, y), 6.5), with_alpha(accent, 0.3 + 0.7 * glow));
+                    }
+                }
+            }
+            Scene::Pads { names } => {
+                let rows = if scene.height > 200.0 { 2 } else { 1 };
+                let columns = names.len().div_ceil(rows);
+                let step = (scene.width - 40.0) / columns as f32;
+                let size = if rows > 1 { 38.0 } else { 27.0 };
+                for (i, name) in names.iter().enumerate() {
+                    let hit = self.shown.detail[i].clamp(0.0, 1.0);
+                    let centre = Point::new(
+                        20.0 + ((i % columns) as f32 + 0.5) * step,
+                        scene.y + 52.0 + (i / columns) as f32 * 122.0,
+                    );
+                    let radius = size + hit * 6.0;
+                    if hit > 0.02 {
+                        pen.frame.fill(&Path::circle(centre, radius + 9.0), with_alpha(accent, hit * 0.4));
+                    }
+                    pen.frame.fill(&Path::circle(centre, radius), blend(RIDGE, accent, hit));
+                    pen.frame.fill(&Path::circle(centre, radius - 4.0), blend(PLATE, BONE, hit * 0.8));
+                    let at = Point::new(centre.x, centre.y + size + 22.0);
+                    pen.text(*name, at, 11.5, blend(ASH, BONE, hit), Align::Centre);
+                }
+            }
+            Scene::Scope => {
+                let mid = scene.y + scene.height * 0.5;
+                for i in 1..8 {
+                    let x = scene.width * i as f32 / 8.0;
+                    pen.line(Point::new(x, scene.y), Point::new(x, scene.y + scene.height), with_alpha(BONE, 0.04), 1.0);
+                }
+                pen.line(Point::new(0.0, mid), Point::new(WIDTH, mid), with_alpha(BONE, 0.08), 1.0);
+                let area = Rectangle { x: 20.0, y: scene.y + 6.0, width: WIDTH - 40.0, height: scene.height - 12.0 };
+                self.draw_trace(pen, 0, area, 1.6, with_alpha(accent, 0.22), 7.0);
+                self.draw_trace(pen, 0, area, 1.6, accent, 1.8);
+            }
+            Scene::Screen => self.draw_screen(pen, scene),
+        }
+        pen.fill(
+            Rectangle { x: 0.0, y: scene.y + scene.height, width: WIDTH, height: 2.0 },
+            0.0,
+            with_alpha(accent, 0.55),
+        );
+    }
+
+    fn draw_trace(&self, pen: &mut Pen, lane: usize, area: Rectangle, gain: f32, c: Color, width: f32) {
+        let trace = &self.state.shared.traces[lane];
+        let path = Path::new(|b| {
+            for (i, x) in trace.iter().enumerate() {
+                let y = (f32::from_bits(x.load(Relaxed)) * gain).clamp(-1.0, 1.0);
+                let p = Point::new(
+                    area.x + area.width * i as f32 / (trace.len() - 1) as f32,
+                    area.center_y() - y * area.height * 0.5,
+                );
+                if i == 0 { b.move_to(p) } else { b.line_to(p) }
+            }
+        });
+        pen.frame.stroke(&path, Stroke::default().with_color(c).with_width(width));
+    }
+
+    fn draw_screen(&self, pen: &mut Pen, scene: Rectangle) {
+        let border = Color::from_rgb8(0x78, 0x69, 0xC4);
+        let blue = Color::from_rgb8(0x40, 0x31, 0x8D);
+        let bars = [0x6C5EB5u32, 0x70A4B2, 0x9AD284, 0xB8C76F, 0x9A6759, 0x68372B, 0x6F3D86, 0x588D43];
+        let time = clock() as f32;
+        let loud = (self.shown.peak[0].max(self.shown.peak[1]) * 1.3).min(1.0);
+        pen.fill(scene, 0.0, border);
+        if self.shown.voices > 0 {
+            for i in 0..16 {
+                let t = i as f32 / 16.0;
+                let y = scene.y + scene.height * (0.5 + 0.5 * (time * 1.7 + t * 5.0).sin()) - 5.0;
+                let c = bars[i % bars.len()];
+                let c = Color::from_rgb8((c >> 16) as u8, (c >> 8) as u8, c as u8);
+                for (inset, alpha) in [(0.0, 0.35), (3.0, 0.6), (5.0, 0.9)] {
+                    let bar = Rectangle {
+                        x: 0.0,
+                        y: (y + inset).clamp(scene.y, scene.y + scene.height - 1.0),
+                        width: WIDTH,
+                        height: (14.0f32 - 2.0 * inset).min(scene.y + scene.height - y - inset).max(0.0),
+                    };
+                    pen.fill(bar, 0.0, with_alpha(c, alpha * loud));
+                }
+            }
+        }
+        let inner = Rectangle { x: 90.0, y: scene.y + 18.0, width: WIDTH - 180.0, height: scene.height - 36.0 };
+        pen.fill(inner, 0.0, blue);
+        let left = inner.x + 16.0;
+        let centre = inner.center_x();
+        pen.pixel("**** ZESTKEYS 64 BASIC V2 ****", Point::new(centre, inner.y + 18.0), border, Align::Centre);
+        let free = 38911 - self.shown.voices as i32 * 1024;
+        let line = format!("64K RAM SYSTEM  {free} BASIC BYTES FREE");
+        pen.pixel(line, Point::new(centre, inner.y + 38.0), border, Align::Centre);
+        let preset = self.state.shared.preset.load(Relaxed).max(0) as usize;
+        let name = self.state.names.get(preset).copied().unwrap_or("").to_uppercase();
+        pen.pixel(format!("LOAD \"{name}\",8,1"), Point::new(left, inner.y + 60.0), border, Align::Left);
+        pen.pixel("READY.", Point::new(left, inner.y + 78.0), border, Align::Left);
+        if time.fract() < 0.5 {
+            pen.fill(Rectangle { x: left, y: inner.y + 88.0, width: 10.0, height: 14.0 }, 0.0, border);
+        }
+        let step = (inner.width - 32.0) / 3.0;
+        let tints = [0x9AD284u32, 0x70A4B2, 0xB8C76F];
+        for (lane, c) in tints.into_iter().enumerate() {
+            let area = Rectangle {
+                x: left + lane as f32 * step + 4.0,
+                y: inner.y + 112.0,
+                width: step - 14.0,
+                height: inner.height - 122.0,
+            };
+            let c = Color::from_rgb8((c >> 16) as u8, (c >> 8) as u8, c as u8);
+            pen.fill(area, 0.0, Color::from_rgba8(0, 0, 0, 0.28));
+            self.draw_trace(pen, lane, area, 0.9, c, 2.0);
+            let label = format!("VOICE {}", lane + 1);
+            pen.pixel(label, Point::new(area.x + 8.0, area.y + 12.0), with_alpha(c, 0.8), Align::Left);
+        }
+    }
+
+    fn draw_tab(&self, pen: &mut Pen, r: Rectangle, title: &str, on: bool) {
+        if on {
+            pen.fill(r, 5.0, RIDGE);
+        }
+        pen.text(title, r.center(), 13.0, if on { BONE } else { ASH }, Align::Centre);
+    }
+
+    fn draw_cell(&self, pen: &mut Pen, cell: &Cell, state: &Interaction, hover: bool) {
+        let accent = self.accent();
+        let ptr = self.state.map[cell.param].1;
+        let dragged = state.drag.as_ref().filter(|d| d.param == cell.param);
+        let value = dragged.map_or_else(|| self.value(cell.param), |d| d.value);
+        let shown = |p: ParamPtr, v: f32| unsafe { p.normalized_value_to_string(v, true) };
+        let middle = cell.area.center_x();
+        let label = Point::new(middle, cell.area.y + 80.0);
+        match cell.control {
+            Control::Knob(_, name) => {
+                let centre = Point::new(middle, cell.area.y + 36.0);
+                pen.arc(centre, 26.0, START, START + SWEEP, RIDGE, 3.5);
+                let origin = unsafe { ptr.preview_plain(0.0) };
+                let zero = if origin < 0.0 { unsafe { ptr.preview_normalized(0.0) } } else { 0.0 };
+                let at = |v: f32| START + SWEEP * v;
+                pen.arc(centre, 26.0, at(value.min(zero)), at(value.max(zero)), accent, 3.5);
+                pen.frame.fill(
+                    &Path::circle(centre, 19.5),
+                    if hover { Color::from_rgb(0.21, 0.22, 0.245) } else { RIDGE },
+                );
+                let a = at(value);
+                let tip = |r: f32| Point::new(centre.x + a.cos() * r, centre.y + a.sin() * r);
+                pen.line(tip(8.0), tip(16.5), BONE, 2.4);
+                let detail = hover || dragged.is_some();
+                let text = if detail { shown(ptr, value) } else { name.to_string() };
+                pen.text(text, label, 12.0, if detail { BONE } else { ASH }, Align::Centre);
+            }
+            Control::Switch(_, name) => {
+                let r = Rectangle { x: middle - 21.0, y: cell.area.y + 25.0, width: 42.0, height: 22.0 };
+                let on = value >= 0.5;
+                pen.fill(r, 11.0, if on { accent } else { RIDGE });
+                let x = if on { r.x + 31.0 } else { r.x + 11.0 };
+                pen.frame.fill(&Path::circle(Point::new(x, r.center_y()), 8.0), if on { INK } else { ASH });
+                pen.text(name, label, 12.0, if on || hover { BONE } else { ASH }, Align::Centre);
+            }
+            Control::Choice(_, name) => {
+                let r = Rectangle {
+                    x: cell.area.x + 2.0,
+                    y: cell.area.y + 22.0,
+                    width: cell.area.width - 4.0,
+                    height: 28.0,
+                };
+                pen.fill(r, 5.0, if hover { Color::from_rgb(0.21, 0.22, 0.245) } else { RIDGE });
+                pen.text(shown(ptr, value), r.center(), 11.5, BONE, Align::Centre);
+                pen.text(name, label, 12.0, ASH, Align::Centre);
+            }
+            Control::Stop { name, feet, .. } => {
+                let on = value >= 0.5;
+                let centre = Point::new(middle, cell.area.y + 38.0);
+                let radius = if on { 29.0 } else { 26.0 };
+                if on {
+                    pen.frame.fill(&Path::circle(centre, 34.0), with_alpha(accent, 0.28));
+                }
+                pen.frame.fill(&Path::circle(centre, radius + 2.0), Color::from_rgb(0.30, 0.19, 0.11));
+                let ivory = if on { BONE } else { Color::from_rgb(0.50, 0.485, 0.45) };
+                pen.frame.fill(&Path::circle(centre, radius - 2.0), ivory);
+                pen.text(feet, centre, 14.0, INK, Align::Centre);
+                if let Some(level) = cell.level {
+                    let v = self.value(level);
+                    let zero = unsafe { self.state.map[level].1.default_normalized_value() };
+                    if (v - zero).abs() > 0.005 {
+                        let (a, b) = (START + SWEEP * v.min(zero), START + SWEEP * v.max(zero));
+                        pen.arc(centre, 34.0, a, b, accent, 2.5);
+                    }
+                }
+                let text = match cell.level {
+                    Some(level) if hover => shown(self.state.map[level].1, self.value(level)),
+                    _ => name.to_string(),
+                };
+                pen.text(text, label, 12.0, if on || hover { BONE } else { ASH }, Align::Centre);
+            }
+        }
+    }
+
+    fn draw_keys(&self, pen: &mut Pen, keys: Rectangle) {
+        let accent = self.accent();
+        let (low, high) = self.state.layout.range;
+        pen.fill(Rectangle { height: keys.height + 40.0, ..keys }, 0.0, INK);
+        for black in [false, true] {
+            for key in (FIRST_PIANO_KEY..=LAST_PIANO_KEY).filter(|k| Self::is_black(*k) == black) {
+                let r = Self::key_area(key, keys);
+                let held = self.shown.held[key as usize];
+                let usable = (low..=high).contains(&key);
+                let base = match (black, usable) {
+                    (true, true) => Color::from_rgb(0.10, 0.10, 0.115),
+                    (true, false) => Color::from_rgb(0.12, 0.12, 0.13),
+                    (false, true) => BONE,
+                    (false, false) => Color::from_rgb(0.36, 0.36, 0.36),
+                };
+                let sink = if held > 0.3 { 2.0 } else { 0.0 };
+                if black {
+                    let bed = Rectangle { x: r.x - 1.0, width: r.width + 2.0, height: r.height + 1.5, ..r };
+                    pen.fill(bed, 1.5, INK);
+                }
+                let r = Rectangle { height: r.height - sink, ..r };
+                pen.fill(r, 2.5, blend(base, accent, held * 0.92));
+                if black && usable && held < 0.3 {
+                    let top = Rectangle {
+                        x: r.x + r.width * 0.2,
+                        y: r.y,
+                        width: r.width * 0.6,
+                        height: r.height - 7.0,
+                    };
+                    pen.fill(top, 1.5, Color::from_rgb(0.17, 0.17, 0.19));
+                }
+                if key % 12 == 0 {
+                    let at = Point::new(r.center_x(), r.y + keys.height - 9.0);
+                    let ink = Color::from_rgb(0.36, 0.35, 0.33);
+                    pen.text(format!("C{}", key as i32 / 12 - 1), at, 9.0, ink, Align::Centre);
+                }
+            }
+        }
+    }
+
+    fn draw_status(&self, pen: &mut Pen) {
+        let y = HEIGHT - 16.0;
+        let hint = "Drag to adjust, Shift for fine, scroll to nudge, double-click to reset";
+        pen.text(hint, Point::new(20.0, y), 12.0, ASH, Align::Left);
+        let held: Vec<String> = (0..128u8)
+            .filter(|k| self.state.shared.held[*k as usize].load(Relaxed) > 0)
+            .take(10)
+            .map(|k| {
+                let names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+                format!("{}{}", names[k as usize % 12], k as i32 / 12 - 1)
+            })
+            .collect();
+        let midi = match self.shown.last_cc {
+            _ if !held.is_empty() => held.join("  "),
+            Some((cc, v)) => format!("Controller {cc}: {v}"),
+            None => String::new(),
+        };
+        pen.text(midi, Point::new(WIDTH - 20.0, y), 12.0, BONE, Align::Right);
+    }
+}
+
+impl canvas::Program<Message> for Gui {
+    type State = Interaction;
+
+    fn update(
+        &self,
+        state: &mut Interaction,
+        event: &Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> Option<Action<Message>> {
+        let View { k, offset, keys } = self.frame(bounds);
+        let place = |p: Point| {
+            Point::new((p.x - bounds.x - offset.x) / k, (p.y - bounds.y - offset.y) / k)
+        };
+        let at = cursor.position().map(place);
+        let publish = |m| Some(Action::publish(m).and_capture());
+        match event {
+            Event::Keyboard(iced::keyboard::Event::ModifiersChanged(m)) => {
+                state.fine = m.shift();
+                None
+            }
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                let p = at?;
+                if let Some(hit) = self.key_at(p, keys) {
+                    state.playing = true;
+                    self.play(Some(hit), state);
+                    return Some(Action::capture());
+                }
+                if self.state.on_stage {
+                    let actions = [
+                        Message::Stage(false),
+                        Message::Tint,
+                        Message::Backdrop,
+                        Message::Overlay,
+                        Message::Speed,
+                        Message::Keys,
+                        Message::Load,
+                    ];
+                    let hit = (0..actions.len()).find(|i| Self::stage_tab(*i).contains(p))?;
+                    return publish(actions[hit]);
+                }
+                if STAGE.contains(p) {
+                    return publish(Message::Stage(true));
+                }
+                let count = self.state.names.len();
+                let preset = self.state.shared.preset.load(Relaxed).max(0) as usize;
+                for (side, step) in [(0, count - 1), (1, 1)] {
+                    if self.preset_arrow(side).contains(p) {
+                        return publish(Message::Preset((preset + step) % count));
+                    }
+                }
+                if self.state.layout.pages.len() > 1 {
+                    for i in 0..self.state.layout.pages.len() {
+                        if self.page_tab(i).contains(p) {
+                            return publish(Message::Page(i));
+                        }
+                    }
+                }
+                for i in 0..self.state.layout.manuals.len() {
+                    if self.manual_tab(i).contains(p) {
+                        return publish(Message::Manual(i as u8));
+                    }
+                }
+                let cell = self.cells.iter().find(|c| c.area.contains(p))?;
+                let param = cell.param;
+                let again = state
+                    .click
+                    .replace((param, Instant::now()))
+                    .is_some_and(|(q, t)| q == param && t.elapsed() < Duration::from_millis(350));
+                match cell.control {
+                    Control::Knob(..) if again => {
+                        let ptr = self.state.map[param].1;
+                        publish(Message::Once(param, unsafe { ptr.default_normalized_value() }))
+                    }
+                    Control::Knob(..) => {
+                        state.drag = Some(Drag { param, from: p.y, value: self.value(param) });
+                        publish(Message::Begin(param))
+                    }
+                    Control::Choice(..) => publish(Message::Once(param, self.tick(param, true))),
+                    Control::Switch(..) | Control::Stop { .. } => {
+                        let on = self.value(param) >= 0.5;
+                        publish(Message::Once(param, if on { 0.0 } else { 1.0 }))
+                    }
+                }
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+                if state.playing {
+                    state.playing = false;
+                    self.play(None, state);
+                }
+                let drag = state.drag.take()?;
+                publish(Message::End(drag.param))
+            }
+            Event::Mouse(mouse::Event::CursorMoved { .. }) => {
+                let p = at?;
+                state.moved = Some(Instant::now());
+                if state.playing {
+                    self.play(self.key_at(p, keys), state);
+                }
+                if let Some(drag) = &mut state.drag {
+                    let speed = if state.fine { 0.0008 } else { 0.006 };
+                    drag.value = (drag.value + (drag.from - p.y) * speed).clamp(0.0, 1.0);
+                    drag.from = p.y;
+                    return publish(Message::Set(drag.param, drag.value));
+                }
+                Some(Action::request_redraw())
+            }
+            Event::Mouse(mouse::Event::WheelScrolled { delta }) if !self.state.on_stage => {
+                let p = at?;
+                let cell = self.cells.iter().find(|c| c.area.contains(p))?;
+                let up = match delta {
+                    mouse::ScrollDelta::Lines { y, .. } => *y,
+                    mouse::ScrollDelta::Pixels { y, .. } => *y / 40.0,
+                };
+                if let Control::Choice(..) = cell.control {
+                    return publish(Message::Once(cell.param, self.tick(cell.param, up < 0.0)));
+                }
+                let param = match cell.control {
+                    Control::Knob(..) => cell.param,
+                    _ => cell.level?,
+                };
+                let step = if state.fine { 0.004 } else { 0.03 };
+                publish(Message::Once(param, (self.value(param) + up * step).clamp(0.0, 1.0)))
+            }
+            _ => None,
+        }
+    }
+
+    fn draw(
+        &self,
+        state: &Interaction,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let View { k, offset, keys } = self.frame(bounds);
+        let mut frame = Frame::new(renderer, bounds.size());
+        let on_stage = self.state.on_stage;
+        if !on_stage {
+            frame.fill_rectangle(Point::ORIGIN, bounds.size(), INK);
+        }
+        frame.translate(offset);
+        frame.scale(k);
+        let at = cursor.position_in(bounds).map(|p| {
+            Point::new((p.x - offset.x) / k, (p.y - offset.y) / k)
+        });
+        let mut pen = Pen { frame: &mut frame };
+        if on_stage {
+            if self.state.stage.options.keys {
+                self.draw_keys(&mut pen, keys);
+            }
+            if state.moved.is_some_and(|t| t.elapsed() < Duration::from_millis(2500)) {
+                let o = self.state.stage.options;
+                let speed = format!("Speed: {:.0} %", o.speed / 1.7);
+                let keys = if o.keys { "Keyboard: shown" } else { "Keyboard: hidden" };
+                let names = [
+                    "Back to controls",
+                    o.tint.name(),
+                    o.backdrop.name(),
+                    o.overlay.name(),
+                    &speed,
+                    keys,
+                    "Load image...",
+                ];
+                for (i, name) in names.into_iter().enumerate() {
+                    let r = Self::stage_tab(i);
+                    let hover = at.is_some_and(|p| r.contains(p));
+                    pen.fill(r, 6.0, with_alpha(if hover { RIDGE } else { PLATE }, 0.92));
+                    pen.text(name, r.center(), 12.5, BONE, Align::Centre);
+                }
+            }
+            return vec![frame.into_geometry()];
+        }
+        self.draw_header(&mut pen);
+        self.draw_scene(&mut pen);
+        let layout = &self.state.layout;
+        if layout.pages.len() > 1 {
+            for (i, page) in layout.pages.iter().enumerate() {
+                self.draw_tab(&mut pen, self.page_tab(i), page.title, i == self.state.page);
+            }
+        }
+        if !layout.manuals.is_empty() {
+            let manual = self.state.shared.manual.load(Relaxed) as usize;
+            for (i, name) in layout.manuals.iter().enumerate() {
+                self.draw_tab(&mut pen, self.manual_tab(i), name, i == manual);
+            }
+        }
+        for plate in &self.plates {
+            pen.fill(plate.area, 8.0, PLATE);
+            let p = Point::new(plate.area.x + 14.0, plate.area.y + 16.0);
+            pen.text(plate.title, p, 13.0, BONE, Align::Left);
+        }
+        for cell in &self.cells {
+            let hover = at.is_some_and(|p| cell.area.contains(p)) && state.drag.is_none();
+            self.draw_cell(&mut pen, cell, state, hover);
+        }
+        self.draw_keys(&mut pen, keys);
+        self.draw_status(&mut pen);
+        vec![frame.into_geometry()]
+    }
+
+    fn mouse_interaction(
+        &self,
+        state: &Interaction,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> mouse::Interaction {
+        if state.drag.is_some() {
+            return mouse::Interaction::ResizingVertically;
+        }
+        let View { k, offset, keys } = self.frame(bounds);
+        let over = cursor.position_in(bounds).is_some_and(|p| {
+            let p = Point::new((p.x - offset.x) / k, (p.y - offset.y) / k);
+            keys.contains(p)
+                || (!self.state.on_stage
+                    && (STAGE.contains(p) || self.cells.iter().any(|c| c.area.contains(p))))
+        });
+        if over { mouse::Interaction::Pointer } else { mouse::Interaction::default() }
+    }
+}

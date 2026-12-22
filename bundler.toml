@@ -1,0 +1,24 @@
+[zestkeys-piano]
+name = "ZestKeys Piano"
+
+[zestkeys-organ]
+name = "ZestKeys Organ"
+
+[zestkeys-guitar]
+name = "ZestKeys Guitar"
+
+[zestkeys-strings]
+name = "ZestKeys Strings"
+
+[zestkeys-drums]
+name = "ZestKeys Drums"
+
+[zestkeys-pad]
+name = "ZestKeys Pad"
+
+[zestkeys-synth]
+name = "ZestKeys Synth"
+
+[zestkeys-c64]
+name = "ZestKeys C64"
+

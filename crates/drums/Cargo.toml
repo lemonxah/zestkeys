@@ -1,0 +1,19 @@
+[package]
+name = "zestkeys-drums"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lib]
+name = "zestkeys_drums"
+crate-type = ["cdylib", "lib"]
+
+[[bin]]
+name = "zestkeys-drums-standalone"
+path = "src/main.rs"
+
+[dependencies]
+nice-plug = { version = "0.4.2", features = ["standalone"] }
+
+zestkeys-engine = { path = "../engine" }
+zestkeys-shell = { path = "../shell" }

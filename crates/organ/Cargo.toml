@@ -1,0 +1,19 @@
+[package]
+name = "zestkeys-organ"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lib]
+name = "zestkeys_organ"
+crate-type = ["cdylib", "lib"]
+
+[[bin]]
+name = "zestkeys-organ-standalone"
+path = "src/main.rs"
+
+[dependencies]
+nice-plug = { version = "0.4.2", features = ["standalone"] }
+
+zestkeys-engine = { path = "../engine" }
+zestkeys-shell = { path = "../shell" }

@@ -1,0 +1,15 @@
+[workspace]
+resolver = "2"
+members = ["crates/engine", "crates/shell", "crates/piano", "crates/organ", "crates/guitar", "crates/strings", "crates/drums", "crates/pad", "crates/synth", "crates/c64", "crates/xtask"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+
+[profile.dev]
+opt-level = 1
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = "symbols"

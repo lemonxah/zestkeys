@@ -1,0 +1,543 @@
+use super::Settings;
+use super::board::Board;
+use crate::kernels::{self, BLOCK, LANES, V};
+use crate::math::{C, Rng, curve, log_curve};
+use std::f64::consts::{PI, TAU};
+
+const MAX_PARTIALS: usize = 120;
+const MAX_CHUNKS: usize = MAX_PARTIALS * 3 / LANES + 1;
+const SYMPATHETIC_PARTIALS: usize = 24;
+const SYMPATHETIC_CHUNKS: usize = SYMPATHETIC_PARTIALS / LANES;
+const CONTACT_RATE: f32 = 384_000.0;
+const LAST_DAMPED_KEY: usize = 89;
+const SILENCE: f32 = 1.0e-11;
+
+pub fn stiffness(midi: f64, size: f64) -> f64 {
+    let scale = (0.7 * (0.5 - size) * 2.0).exp();
+    scale * 3.0e-4 * ((0.075 * (midi - 60.0)).exp() + (-0.09 * (midi - 21.0)).exp())
+}
+
+fn partial_ratio(n: f64, b: f64) -> f64 {
+    n * ((1.0 + n * n * b) / (1.0 + b)).sqrt()
+}
+
+fn octave_stretch(midi: f64, size: f64) -> f64 {
+    let low = stiffness(midi - 6.0, size);
+    let high = stiffness(midi + 6.0, size);
+    let two_one = partial_ratio(2.0, low) / 2.0;
+    let four_two = partial_ratio(4.0, low) / (2.0 * partial_ratio(2.0, high));
+    let t = ((midi - 48.0) / 24.0).clamp(0.0, 1.0);
+    (four_two.ln() * (1.0 - t) + two_one.ln() * t).max(0.0)
+}
+
+pub fn fundamental(midi: usize, a4: f64, size: f64) -> f64 {
+    let mut stretch = 0.0;
+    if midi > 69 {
+        for m in 69..midi {
+            stretch += octave_stretch(m as f64 + 0.5, size) / 12.0;
+        }
+    } else {
+        for m in midi..69 {
+            stretch -= octave_stretch(m as f64 + 0.5, size) / 12.0;
+        }
+    }
+    a4 * ((midi as f64 - 69.0) / 12.0 * 2.0f64.ln() + stretch).exp()
+}
+
+struct Hammer {
+    active: bool,
+    x: f32,
+    v: f32,
+    speed: f32,
+    last: f32,
+    y: f32,
+    age: u32,
+    soft: bool,
+}
+
+pub struct Voice {
+    midi: usize,
+    chunks: usize,
+    re: [V; MAX_CHUNKS],
+    im: [V; MAX_CHUNKS],
+    base_r: [V; MAX_CHUNKS],
+    base_i: [V; MAX_CHUNKS],
+    rot_r: [V; MAX_CHUNKS],
+    rot_i: [V; MAX_CHUNKS],
+    fine_r: [V; MAX_CHUNKS],
+    fine_i: [V; MAX_CHUNKS],
+    kick_r: [[V; MAX_CHUNKS]; 2],
+    kick_i: [[V; MAX_CHUNKS]; 2],
+    shape: [[V; MAX_CHUNKS]; 2],
+    rate: [V; MAX_CHUNKS],
+    s_re: [V; SYMPATHETIC_CHUNKS],
+    s_im: [V; SYMPATHETIC_CHUNKS],
+    s_base_r: [V; SYMPATHETIC_CHUNKS],
+    s_base_i: [V; SYMPATHETIC_CHUNKS],
+    s_rot_r: [V; SYMPATHETIC_CHUNKS],
+    s_rot_i: [V; SYMPATHETIC_CHUNKS],
+    s_gain: [V; SYMPATHETIC_CHUNKS],
+    s_rate: [V; SYMPATHETIC_CHUNKS],
+    hammer: Hammer,
+    hammer_mass: f32,
+    felt_k: f32,
+    felt_p: f32,
+    substeps: u32,
+    fine_dt: f32,
+    dt: f32,
+    damper: f32,
+    applied: f32,
+    ringing: bool,
+    resonating: bool,
+    pub level: f32,
+    pub gain: f32,
+    pub own: [f32; BLOCK],
+    long: [[f32; 2]; 2],
+    long_rot: [[f32; 2]; 2],
+    long_gain: f32,
+}
+
+fn set(bank: &mut [V], k: usize, x: f64) {
+    bank[k / LANES].0[k % LANES] = x as f32;
+}
+
+struct Unison {
+    poles: [C; 3],
+    full: [C; 3],
+    soft: [C; 3],
+    count: usize,
+}
+
+fn unison(detune: &[f64; 3], strings: usize, loss: f64, bridge: C) -> Unison {
+    let mut spread = 1.0;
+    loop {
+        let d: [C; 3] = std::array::from_fn(|i| C(-loss, detune[i] * spread));
+        let product = |s: C, skip: usize| {
+            (0..strings)
+                .filter(|i| *i != skip)
+                .fold(C(1.0, 0.0), |p, i| p * (s - d[i]))
+        };
+        let poly = |s: C| {
+            (0..strings).fold(product(s, usize::MAX), |p, j| p + bridge * product(s, j))
+        };
+        let scale = loss + bridge.abs() * 3.0 + detune[0].abs() * spread;
+        let mut roots: [C; 3] = [
+            C(-loss - 0.4 * scale, 0.9 * scale),
+            C(-loss + 0.35 * scale, -0.6 * scale),
+            C(-loss - 1.1 * scale, -0.2 * scale),
+        ];
+        for _ in 0..60 {
+            let mut change = 0.0;
+            for i in 0..strings {
+                let q = (0..strings)
+                    .filter(|j| *j != i)
+                    .fold(C(1.0, 0.0), |p, j| p * (roots[i] - roots[j]));
+                let step = poly(roots[i]) / q;
+                roots[i] = roots[i] - step;
+                change += step.abs();
+            }
+            if change < 1.0e-12 * scale {
+                break;
+            }
+        }
+        let mut gap = f64::MAX;
+        for i in 0..strings {
+            for j in 0..i {
+                gap = gap.min((roots[i] - roots[j]).abs());
+            }
+        }
+        if strings > 1 && gap < 0.01 * scale && spread < 4.0 {
+            spread *= 1.13;
+            continue;
+        }
+        let struck = if strings > 1 { strings - 1 } else { 1 };
+        let residue = |k: usize, hit: usize| {
+            let numerator = (0..hit).fold(C(0.0, 0.0), |p, j| p + product(roots[k], j));
+            let slope = (0..strings)
+                .filter(|j| *j != k)
+                .fold(C(1.0, 0.0), |p, j| p * (roots[k] - roots[j]));
+            numerator / slope
+        };
+        return Unison {
+            poles: roots,
+            full: std::array::from_fn(|k| if k < strings { residue(k, strings) } else { C::default() }),
+            soft: std::array::from_fn(|k| if k < strings { residue(k, struck) } else { C::default() }),
+            count: strings,
+        };
+    }
+}
+
+impl Voice {
+    pub fn new(midi: usize) -> Self {
+        let z = [V::default(); MAX_CHUNKS];
+        let s = [V::default(); SYMPATHETIC_CHUNKS];
+        Self {
+            midi,
+            chunks: 0,
+            re: z,
+            im: z,
+            base_r: z,
+            base_i: z,
+            rot_r: z,
+            rot_i: z,
+            fine_r: z,
+            fine_i: z,
+            kick_r: [z; 2],
+            kick_i: [z; 2],
+            shape: [z; 2],
+            rate: z,
+            s_re: s,
+            s_im: s,
+            s_base_r: s,
+            s_base_i: s,
+            s_rot_r: s,
+            s_rot_i: s,
+            s_gain: s,
+            s_rate: s,
+            hammer: Hammer {
+                active: false,
+                x: 0.0,
+                v: 0.0,
+                speed: 1.0,
+                last: 0.0,
+                y: 0.0,
+                age: 0,
+                soft: false,
+            },
+            hammer_mass: 0.003,
+            felt_k: 1.0e9,
+            felt_p: 2.5,
+            substeps: 8,
+            fine_dt: 1.0 / CONTACT_RATE,
+            dt: 1.0 / 48_000.0,
+            damper: 1.0,
+            applied: -1.0,
+            ringing: false,
+            resonating: false,
+            level: 0.0,
+            gain: 1.0,
+            own: [0.0; BLOCK],
+            long: [[0.0; 2]; 2],
+            long_rot: [[0.0; 2]; 2],
+            long_gain: 0.0,
+        }
+    }
+
+    pub fn reset(&mut self) {
+        self.re.fill(V::default());
+        self.im.fill(V::default());
+        self.s_re.fill(V::default());
+        self.s_im.fill(V::default());
+        self.long = [[0.0; 2]; 2];
+        self.hammer.active = false;
+        self.ringing = false;
+        self.resonating = false;
+        self.level = 0.0;
+        self.damper = 1.0;
+        self.own.fill(0.0);
+    }
+
+    pub fn has_damper(&self) -> bool {
+        self.midi <= LAST_DAMPED_KEY
+    }
+
+    pub fn build(&mut self, cfg: &Settings, sample_rate: f32, board: &Board) {
+        let m = self.midi as f64;
+        let sr = sample_rate as f64;
+        let dt = 1.0 / sr;
+        let mut rng = Rng::new(self.midi as u64);
+        let size = cfg.size as f64;
+        let b = stiffness(m, size);
+        let f1 = fundamental(self.midi, cfg.tuning as f64, size);
+        let f0 = f1 / (1.0 + b).sqrt();
+        let strings = match self.midi {
+            0..=30 => 1,
+            31..=47 => 2,
+            _ => 3,
+        };
+        let mass = log_curve(
+            &[(21.0, 0.11), (36.0, 0.035), (60.0, 3.93e-3), (96.0, 4.67e-4), (108.0, 2.6e-4)],
+            m,
+        );
+        self.hammer_mass = log_curve(
+            &[(21.0, 6.5e-3), (36.0, 4.9e-3), (60.0, 2.97e-3), (96.0, 2.2e-3), (108.0, 2.0e-3)],
+            m,
+        ) as f32;
+        self.felt_k = log_curve(
+            &[(21.0, 2.0e8), (36.0, 4.0e8), (60.0, 4.5e9), (96.0, 1.5e11), (108.0, 5.0e11)],
+            m,
+        ) as f32;
+        self.felt_p = curve(
+            &[(21.0, 2.2), (36.0, 2.3), (60.0, 2.5), (96.0, 2.6), (108.0, 2.6)],
+            m,
+        ) as f32;
+        let position = (curve(&[(21.0, 0.125), (66.0, 0.12), (96.0, 0.07), (108.0, 0.06)], m)
+            * cfg.strike as f64)
+            .clamp(0.02, 0.5);
+        let felt_width = curve(&[(21.0, 0.008), (60.0, 0.014), (108.0, 0.05)], m);
+        let sustain = cfg.sustain as f64;
+        let slow = log_curve(&[(21.0, 0.28), (60.0, 0.5), (84.0, 1.3), (108.0, 5.0)], m) / sustain;
+        let bridge = log_curve(&[(21.0, 0.2), (45.0, 0.28), (60.0, 0.36), (84.0, 0.8), (108.0, 3.0)], m)
+            / sustain;
+        let air = curve(&[(21.0, 2.2e-7), (60.0, 4.0e-7), (108.0, 3.0e-7)], m) / sustain;
+        let cents = 0.45 * (cfg.detune as f64).max(0.05);
+        let spread = [
+            -1.0 + 0.25 * rng.bipolar(),
+            0.9 + 0.25 * rng.bipolar(),
+            0.12 + 0.3 * rng.bipolar(),
+        ];
+        let damping = log_curve(&[(21.0, 9.0), (40.0, 16.0), (60.0, 32.0), (89.0, 60.0)], m);
+        let limit = (0.45 * sr).min(16_000.0);
+        let impedance = 2.0 * mass * f0;
+
+        self.dt = dt as f32;
+        self.substeps = (CONTACT_RATE / sample_rate).ceil().max(1.0) as u32;
+        let fine = dt / self.substeps as f64;
+        self.fine_dt = fine as f32;
+
+        for bank in [
+            &mut self.base_r,
+            &mut self.base_i,
+            &mut self.fine_r,
+            &mut self.fine_i,
+            &mut self.rate,
+        ]
+        .into_iter()
+        .chain(&mut self.kick_r)
+        .chain(&mut self.kick_i)
+        .chain(&mut self.shape)
+        {
+            bank.fill(V::default());
+        }
+        self.s_base_r.fill(V::default());
+        self.s_base_i.fill(V::default());
+        self.s_gain.fill(V::default());
+        self.s_rate.fill(V::default());
+
+        let struck = [strings as f64, (strings.max(2) - 1) as f64];
+        let mut k = 0;
+        for p in 1..=MAX_PARTIALS {
+            let n = p as f64;
+            let freq = n * f0 * (1.0 + b * n * n).sqrt();
+            if freq > limit {
+                break;
+            }
+            let omega = TAU * freq;
+            let loss = slow + air * freq * freq + 6.0e-5 * freq / sustain;
+            let mobility = bridge * (0.55 * rng.gauss()).exp() / (1.0 + (freq / 3000.0).powi(2)).sqrt();
+            let detune: [f64; 3] =
+                std::array::from_fn(|i| omega * cents * spread[i] * 2.0f64.ln() / 1200.0);
+            let u = unison(&detune, strings, loss, C(mobility, 0.35 * mobility * rng.bipolar()));
+            let width = (n * felt_width).powi(2);
+            let phi = (n * PI * position).sin() * (-1.6 * width).exp();
+            let sign = if p % 2 == 0 { 1.0 } else { -1.0 };
+            let force = impedance * omega * sign * board.voicing((m - 21.0) / 87.0, freq);
+            let damper_shape = 0.25 + 0.75 * (n * PI * 0.13).sin().powi(2);
+            let rate = damping * damper_shape * (1.0 + 0.06 * n).min(3.0);
+            for q in 0..u.count {
+                let decay = u.poles[q].0;
+                let w = omega + u.poles[q].1;
+                let g = (decay * dt).exp();
+                set(&mut self.base_r, k, g * (w * dt).cos());
+                set(&mut self.base_i, k, g * (w * dt).sin());
+                let gf = (decay * fine).exp();
+                set(&mut self.fine_r, k, gf * (w * fine).cos());
+                set(&mut self.fine_i, k, gf * (w * fine).sin());
+                let drive = force * 2.0 * phi / (mass * omega);
+                set(&mut self.kick_r[0], k, drive * u.full[q].0);
+                set(&mut self.kick_i[0], k, drive * u.full[q].1);
+                set(&mut self.kick_r[1], k, drive * u.soft[q].0);
+                set(&mut self.kick_i[1], k, drive * u.soft[q].1);
+                set(&mut self.shape[0], k, phi / (force * struck[0]));
+                set(&mut self.shape[1], k, phi / (force * struck[1]));
+                set(&mut self.rate, k, rate * dt);
+                k += 1;
+            }
+            if p <= SYMPATHETIC_PARTIALS && freq < 7000.0 {
+                let s = p - 1;
+                let decay = loss + 0.6 * mobility;
+                let g = (-decay * dt).exp();
+                set(&mut self.s_base_r, s, g * (omega * dt).cos());
+                set(&mut self.s_base_i, s, g * (omega * dt).sin());
+                let tilt = 1.0 / (1.0 + freq / 2500.0);
+                set(&mut self.s_gain, s, 2.0 * decay * dt * tilt);
+                set(&mut self.s_rate, s, rate * dt);
+            }
+        }
+        let chunks = k.div_ceil(LANES);
+        for c in chunks..MAX_CHUNKS {
+            self.re[c] = V::default();
+            self.im[c] = V::default();
+        }
+        self.chunks = chunks;
+        self.applied = -1.0;
+
+        let ratio = curve(&[(21.0, 27.0), (40.0, 19.0), (64.0, 13.0)], m);
+        for (h, rot) in self.long_rot.iter_mut().enumerate() {
+            let f = (f0 * ratio * (h as f64 + 1.0) * (1.0 + 0.02 * rng.bipolar())).min(limit);
+            let g = (-40.0 * dt * (h as f64 + 1.0)).exp();
+            *rot = [(g * (TAU * f * dt).cos()) as f32, (g * (TAU * f * dt).sin()) as f32];
+        }
+        self.long_gain = (curve(&[(21.0, 1.0), (40.0, 0.7), (64.0, 0.0)], m) * 40.0 * dt) as f32;
+    }
+
+    pub fn strike(&mut self, speed: f32, soft: bool) {
+        let y = kernels::dot(&self.im[..self.chunks], &self.shape[soft as usize][..self.chunks]);
+        self.hammer = Hammer {
+            active: true,
+            x: y,
+            v: speed,
+            speed,
+            last: 0.0,
+            y,
+            age: 0,
+            soft,
+        };
+        self.ringing = true;
+    }
+
+    pub fn move_damper(&mut self, target: f32, samples: usize) {
+        let target = if self.has_damper() { target } else { 0.0 };
+        let time = if target > self.damper { 0.018 } else { 0.006 };
+        let step = samples as f32 * self.dt / time;
+        self.damper += (target - self.damper).clamp(-step, step);
+        if self.damper == self.applied || (!self.ringing && !self.resonating && self.damper >= 1.0) {
+            return;
+        }
+        let c = self.chunks;
+        kernels::damp(
+            &mut self.rot_r[..c],
+            &mut self.rot_i[..c],
+            &self.base_r[..c],
+            &self.base_i[..c],
+            &self.rate[..c],
+            self.damper,
+        );
+        kernels::damp(
+            &mut self.s_rot_r,
+            &mut self.s_rot_i,
+            &self.s_base_r,
+            &self.s_base_i,
+            &self.s_rate,
+            self.damper,
+        );
+        self.applied = self.damper;
+    }
+
+    pub fn active(&self) -> bool {
+        self.ringing
+    }
+
+    pub fn render(&mut self, knock: &mut [f32], hardness: f32, phantom: f32) {
+        let n = knock.len();
+        self.own[..n].fill(0.0);
+        if !self.ringing {
+            self.level = 0.0;
+            return;
+        }
+        let c = self.chunks;
+        let mut s = 0;
+        while s < n && self.hammer.active {
+            knock[s] += self.contact(hardness);
+            self.own[s] = kernels::total(&self.im[..c]);
+            s += 1;
+        }
+        let mut energy = 1.0;
+        if s < n {
+            energy = kernels::ring(
+                &mut self.re[..c],
+                &mut self.im[..c],
+                &self.rot_r[..c],
+                &self.rot_i[..c],
+                &mut self.own[s..n],
+            );
+        }
+        self.level = energy.sqrt() * self.gain;
+        for x in &mut self.own[..n] {
+            *x *= self.gain;
+        }
+        if self.long_gain > 0.0 {
+            for x in &mut self.own[..n] {
+                let drive = *x * *x * self.long_gain * phantom;
+                for (z, r) in self.long.iter_mut().zip(&self.long_rot) {
+                    let re = z[0] * r[0] - z[1] * r[1] + drive;
+                    z[1] = z[0] * r[1] + z[1] * r[0];
+                    z[0] = re;
+                    *x += z[1];
+                }
+            }
+        }
+        if !self.hammer.active && energy < SILENCE {
+            self.re.fill(V::default());
+            self.im.fill(V::default());
+            self.long = [[0.0; 2]; 2];
+            self.ringing = false;
+        }
+    }
+
+    fn contact(&mut self, hardness: f32) -> f32 {
+        let c = self.chunks;
+        let bank = self.hammer.soft as usize;
+        let k = self.felt_k * hardness * if self.hammer.soft { 0.55 } else { 1.0 };
+        let mut mean = 0.0;
+        for _ in 0..self.substeps {
+            let h = &mut self.hammer;
+            let squeeze = h.x - h.y;
+            let mut force = 0.0;
+            if squeeze > 0.0 {
+                let rate = (squeeze - h.last) / self.fine_dt / h.speed;
+                force = k * squeeze.powf(self.felt_p) * (1.0 + 0.3 * rate.clamp(-1.0, 1.0));
+                force = force.min(2000.0);
+            }
+            h.last = squeeze;
+            h.v -= force / self.hammer_mass * self.fine_dt;
+            h.x += h.v * self.fine_dt;
+            h.age += 1;
+            mean += force;
+            h.y = kernels::kick(
+                &mut self.re[..c],
+                &mut self.im[..c],
+                &self.fine_r[..c],
+                &self.fine_i[..c],
+                &self.kick_r[bank][..c],
+                &self.kick_i[bank][..c],
+                &self.shape[bank][..c],
+                force * self.fine_dt,
+            );
+        }
+        let h = &mut self.hammer;
+        let elapsed = h.age as f32 * self.fine_dt;
+        if (h.x - h.y < -2.0e-4 && h.v < 0.0) || elapsed > 0.02 {
+            h.active = false;
+        }
+        mean / self.substeps as f32
+    }
+
+    pub fn resonate(&mut self, bridge: &[f32], amount: f32, out: &mut [f32]) {
+        let open = 1.0 - self.damper;
+        if open <= 0.0 && !self.resonating {
+            return;
+        }
+        let n = bridge.len();
+        let mut input = [0.0; BLOCK];
+        let mut peak = 0.0f32;
+        for s in 0..n {
+            input[s] = (bridge[s] - self.own[s]) * amount * open;
+            peak = peak.max(input[s].abs());
+        }
+        if peak < 1.0e-7 && !self.resonating {
+            return;
+        }
+        let energy = kernels::drive(
+            &mut self.s_re,
+            &mut self.s_im,
+            &self.s_rot_r,
+            &self.s_rot_i,
+            &self.s_gain,
+            &input[..n],
+            out,
+        );
+        self.resonating = energy > SILENCE;
+        self.level += energy.sqrt();
+    }
+}

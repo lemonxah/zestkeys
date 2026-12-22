@@ -1,0 +1,154 @@
+mod wav;
+use wav::save;
+use zestkeys_engine::{bowed, drums, guitar, pad, sid, synth};
+
+enum Any {
+    Guitar(Box<guitar::Engine>),
+    Bowed(Box<bowed::Engine>),
+    Drums(Box<drums::Engine>),
+    Pad(Box<pad::Engine>),
+    Synth(Box<synth::Engine>),
+    Sid(Box<sid::Engine>),
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let score = std::fs::read_to_string(&args[1]).unwrap();
+    let sr = 48_000u32;
+    let mut g = guitar::Settings::default();
+    let mut b = bowed::Settings::default();
+    let mut d = drums::Settings::default();
+    let mut p = pad::Settings::default();
+    let mut y = synth::Settings::default();
+    let mut c = sid::Settings::default();
+    let mut which = "steel".to_string();
+    let mut events: Vec<(f64, String, f32, f32)> = Vec::new();
+    for line in score.lines() {
+        let f: Vec<&str> = line.split_whitespace().collect();
+        let v = |i: usize| f.get(i).map_or(0.0, |x| x.parse::<f32>().unwrap());
+        match f.first() {
+            None => {}
+            Some(&"use") => which = f[1].to_string(),
+            Some(&"set") => {
+                let x = v(2);
+                match f[1] {
+                    "room" => (g.room, b.room, d.room) = (x, x, x),
+                    "gain" => (g.gain, b.gain, d.gain) = (x, x, x),
+                    "drive" => g.drive = x,
+                    "position" => (g.position, b.position) = (x, x),
+                    "attack" => (g.attack, b.attack) = (x, x),
+                    "pressure" => b.pressure = x,
+                    "vibrato" => (g.vibrato, b.vibrato) = (x, x),
+                    "players" => b.players = x as u8,
+                    "pizz" => b.plucked = x > 0.0,
+                    "legato" => b.legato = x > 0.0,
+                    "grain" => b.grain = x,
+                    "strum" => g.strum = x,
+                    "wave" => {
+                        y.wave_a = [synth::Wave::Saw, synth::Wave::Pulse, synth::Wave::Triangle, synth::Wave::Sine][(x as usize).min(3)];
+                        y.wave_b = y.wave_a;
+                        c.wave = [
+                            sid::Wave::Triangle, sid::Wave::Saw, sid::Wave::Pulse, sid::Wave::Noise,
+                            sid::Wave::TriangleSaw, sid::Wave::TrianglePulse, sid::Wave::SawPulse,
+                        ][x as usize];
+                    }
+                    "unison" => y.unison = x as u8,
+                    "arp" => {
+                        y.arp = if x > 0.0 { synth::Arp::Up } else { synth::Arp::Off };
+                        c.play = if x > 0.0 { sid::Play::Arpeggio } else { sid::Play::Poly };
+                    }
+                    "resonance" => (y.resonance, c.resonance) = (x, (x * 15.0) as u8),
+                    "cutoff" => (y.cutoff, c.cutoff) = (x, x),
+                    "chip" => c.chip = if x > 0.0 { sid::Chip::Mos8580 } else { sid::Chip::Mos6581 },
+                    "chips" => c.chips = x as u8,
+                    "filter" => c.filter = [sid::Filter::Off, sid::Filter::Low, sid::Filter::Band, sid::Filter::High][x as usize],
+                    "sweep" => c.sweep = x,
+                    "dry" => {
+                        (y.chorus, y.echo, y.room, y.drift, y.fine, y.sub) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+                        (c.echo, c.vibrato, c.sweep) = (0.0, 0.0, 0.0);
+                        (p.space, p.ensemble, p.motion) = (0.0, 0.0, 0.0);
+                    }
+                    "sync" => (y.sync, c.sync) = (x > 0.0, x > 0.0),
+                    "ring" => c.ring = x > 0.0,
+                    "sustain" => c.sustain = x as u8,
+                    "layer" => {
+                        (p.warm, p.choir, p.glass, p.air, p.deep, p.shimmer) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+                        *[&mut p.warm, &mut p.choir, &mut p.glass, &mut p.air, &mut p.deep, &mut p.shimmer][x as usize] = 1.0;
+                    }
+                    other => panic!("{other}"),
+                }
+            }
+            _ => events.push((v(0) as f64, f[1].into(), v(2), v(3))),
+        }
+    }
+    events.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let rate = sr as f32;
+    let mut e = match which.as_str() {
+        "steel" | "nylon" | "electric" => {
+            g.model = match which.as_str() {
+                "steel" => guitar::Model::Steel,
+                "nylon" => guitar::Model::Nylon,
+                _ => guitar::Model::Electric,
+            };
+            Any::Guitar(Box::new(guitar::Engine::new(rate, g)))
+        }
+        "pad" => Any::Pad(Box::new(pad::Engine::new(rate, p))),
+        "synth" => Any::Synth(Box::new(synth::Engine::new(rate, y))),
+        "sid" => Any::Sid(Box::new(sid::Engine::new(rate, c))),
+        "drums" => Any::Drums(Box::new(drums::Engine::new(rate, d))),
+        name => {
+            b.model = match name {
+                "violin" => bowed::Model::Violin,
+                "viola" => bowed::Model::Viola,
+                "cello" => bowed::Model::Cello,
+                _ => bowed::Model::Bass,
+            };
+            Any::Bowed(Box::new(bowed::Engine::new(rate, b)))
+        }
+    };
+    let seconds = events.last().unwrap().0;
+    let total = (seconds * sr as f64) as usize;
+    let (mut l, mut r) = (vec![0.0; total], vec![0.0; total]);
+    let start = std::time::Instant::now();
+    let (mut at, mut worst) = (0, 0.0f64);
+    for (t, kind, a, v) in &events {
+        let to = ((t * sr as f64) as usize).min(total);
+        while at < to {
+            let end = (at + 128).min(to);
+            let clock = std::time::Instant::now();
+            let (x, y) = (&mut l[at..end], &mut r[at..end]);
+            match &mut e {
+                Any::Guitar(e) => e.render(x, y),
+                Any::Bowed(e) => e.render(x, y),
+                Any::Drums(e) => e.render(x, y),
+                Any::Pad(e) => e.render(x, y),
+                Any::Synth(e) => e.render(x, y),
+                Any::Sid(e) => e.render(x, y),
+            }
+            if end - at == 128 {
+                worst = worst.max(clock.elapsed().as_secs_f64() * sr as f64 / 128.0);
+            }
+            at = end;
+        }
+        let key = *a as u8;
+        match (&mut e, kind.as_str()) {
+            (Any::Guitar(e), "on") => e.note_on(key, *v),
+            (Any::Guitar(e), "off") => e.note_off(key),
+            (Any::Guitar(e), "pedal") => e.sustain_pedal(*a),
+            (Any::Bowed(e), "on") => e.note_on(key, *v),
+            (Any::Bowed(e), "off") => e.note_off(key),
+            (Any::Bowed(e), "pedal") => e.sustain_pedal(*a),
+            (Any::Pad(e), "on") => e.note_on(key, *v),
+            (Any::Pad(e), "off") => e.note_off(key),
+            (Any::Synth(e), "on") => e.note_on(key, *v),
+            (Any::Synth(e), "off") => e.note_off(key),
+            (Any::Sid(e), "on") => e.note_on(key, *v),
+            (Any::Sid(e), "off") => e.note_off(key),
+            (Any::Drums(e), "on") => e.note_on(key, *v),
+            _ => {}
+        }
+    }
+    let load = start.elapsed().as_secs_f64() / seconds;
+    eprintln!("cpu {:.2}% worst {:.2}%", load * 100.0, worst * 100.0);
+    save(&args[2], sr, &l, &r);
+}

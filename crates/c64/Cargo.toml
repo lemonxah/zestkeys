@@ -1,0 +1,19 @@
+[package]
+name = "zestkeys-c64"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lib]
+name = "zestkeys_c64"
+crate-type = ["cdylib", "lib"]
+
+[[bin]]
+name = "zestkeys-c64-standalone"
+path = "src/main.rs"
+
+[dependencies]
+nice-plug = { version = "0.4.2", features = ["standalone"] }
+
+zestkeys-engine = { path = "../engine" }
+zestkeys-shell = { path = "../shell" }

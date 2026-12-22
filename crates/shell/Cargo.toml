@@ -1,0 +1,17 @@
+[package]
+name = "zestkeys-shell"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+nice-plug = { version = "0.4.2", features = ["standalone"] }
+nice-plug-iced = { version = "0.5", features = ["canvas"] }
+jack = "0.13"
+rfd = "0"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "bmp"] }
+bytemuck = { version = "1", features = ["derive"] }
+iced_widget = { version = "0.14", default-features = false, features = ["wgpu"] }
+
+[lints.cargo]
+unused_dependencies = "allow"
