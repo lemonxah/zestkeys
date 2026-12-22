@@ -11,6 +11,56 @@ enum Any {
     Sid(Box<sid::Engine>),
 }
 
+fn patch(y: &mut synth::Settings, name: &str, x: f32) {
+    match name {
+        "gain" => y.gain = 10.0f32.powf(x / 20.0),
+        "tuning" => y.tuning = x,
+        "wave_a" => y.wave_a = [synth::Wave::Saw, synth::Wave::Pulse, synth::Wave::Triangle, synth::Wave::Sine][x as usize],
+        "wave_b" => y.wave_b = [synth::Wave::Saw, synth::Wave::Pulse, synth::Wave::Triangle, synth::Wave::Sine][x as usize],
+        "mix" => y.mix = x,
+        "interval" => y.interval = x,
+        "fine" => y.fine = x,
+        "width" => y.width = x,
+        "sync" => y.sync = x > 0.0,
+        "fm" => y.fm = x,
+        "sub" => y.sub = x,
+        "noise" => y.noise = x,
+        "unison" => y.unison = x as u8,
+        "detune" => y.detune = x,
+        "filter" => y.filter = [synth::Filter::Low24, synth::Filter::Low12, synth::Filter::Band, synth::Filter::High][x as usize],
+        "cutoff" => y.cutoff = x,
+        "resonance" => y.resonance = x,
+        "drive" => y.drive = x,
+        "filter_env" => y.filter_env = x,
+        "track" => y.track = x,
+        "filter_attack" => y.filter_attack = x,
+        "filter_decay" => y.filter_decay = x,
+        "filter_sustain" => y.filter_sustain = x,
+        "filter_release" => y.filter_release = x,
+        "attack" => y.attack = x,
+        "decay" => y.decay = x,
+        "sustain" => y.sustain = x,
+        "release" => y.release = x,
+        "velocity" => y.velocity = x,
+        "lfo_rate" => y.lfo_rate = x,
+        "lfo_pitch" => y.lfo_pitch = x,
+        "lfo_filter" => y.lfo_filter = x,
+        "lfo_width" => y.lfo_width = x,
+        "play" => y.play = [synth::Play::Poly, synth::Play::Mono, synth::Play::Legato][x as usize],
+        "glide" => y.glide = x,
+        "arp" => y.arp = [synth::Arp::Off, synth::Arp::Up, synth::Arp::Down, synth::Arp::UpDown, synth::Arp::Random][x as usize],
+        "tempo" => y.tempo = x,
+        "octaves" => y.octaves = x as u8,
+        "drift" => y.drift = x,
+        "chorus" => y.chorus = x,
+        "echo" => y.echo = x,
+        "echo_time" => y.echo_time = x,
+        "room" => y.room = x,
+        "spread" => y.spread = x,
+        other => panic!("{other}"),
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let score = std::fs::read_to_string(&args[1]).unwrap();
@@ -29,6 +79,7 @@ fn main() {
         match f.first() {
             None => {}
             Some(&"use") => which = f[1].to_string(),
+            Some(&"patch") => patch(&mut y, f[1], v(2)),
             Some(&"set") => {
                 let x = v(2);
                 match f[1] {

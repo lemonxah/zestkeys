@@ -1,0 +1,59 @@
+pkgname=zestkeys-git
+pkgver=r0.0000000
+pkgrel=1
+pkgdesc="Physically modelled piano, organ, guitar, strings, drums, pad, synth and SID instruments (CLAP, VST3, standalone, git version)"
+arch=('x86_64')
+url="https://github.com/lemonxah/zestkeys"
+license=('MIT')
+groups=('pro-audio')
+options=('!lto' '!debug')
+depends=(
+  'alsa-lib'
+  'gcc-libs'
+  'glibc'
+  'hicolor-icon-theme'
+  'jack'
+  'libglvnd'
+  'libx11'
+  'libxcb'
+  'libxcursor'
+  'libxkbcommon'
+  'libxkbcommon-x11'
+  'vulkan-icd-loader'
+  'wayland'
+)
+optdepends=(
+  'pipewire-jack: connect the standalone programs through PipeWire'
+  'xdg-desktop-portal: choose a background image for the stage view'
+  'clap-host: host for the CLAP plugins'
+  'vst3-host: host for the VST3 plugins'
+)
+makedepends=('cargo' 'git' 'pkgconf')
+provides=('zestkeys')
+conflicts=('zestkeys')
+source=("$pkgname::git+$url.git")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd "$pkgname"
+  printf "r%s.%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+prepare() {
+  cd "$pkgname"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "$pkgname"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo build --workspace --frozen --release
+}
+
+package() {
+  cd "$pkgname"
+  pkg/stage.sh "$pkgdir/usr" target/release
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

@@ -1,10 +1,11 @@
 [workspace]
 resolver = "2"
-members = ["crates/engine", "crates/shell", "crates/piano", "crates/organ", "crates/guitar", "crates/strings", "crates/drums", "crates/pad", "crates/synth", "crates/c64", "crates/xtask"]
+members = ["crates/engine", "crates/shell", "crates/piano", "crates/organ", "crates/guitar", "crates/strings", "crates/drums", "crates/pad", "crates/synth", "crates/c64", "crates/launcher", "crates/xtask"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
 
 [profile.dev]
 opt-level = 1

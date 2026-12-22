@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="lit" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#c8f06a"/>
+      <stop offset="1" stop-color="#96dc2e"/>
+    </linearGradient>
+    <linearGradient id="ivory" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#d5d8de"/>
+      <stop offset="1" stop-color="#fafbfc"/>
+    </linearGradient>
+    <clipPath id="keys"><rect x="36" y="96" width="184" height="124" rx="14"/></clipPath>
+  </defs>
+  <rect width="256" height="256" rx="56" fill="#1a1d23"/>
+  <g clip-path="url(#keys)">
+    <rect x="36" y="96" width="43" height="124" fill="url(#ivory)"/>
+    <rect x="83" y="96" width="43" height="124" fill="url(#lit)"/>
+    <rect x="130" y="96" width="43" height="124" fill="url(#ivory)"/>
+    <rect x="177" y="96" width="43" height="124" fill="url(#ivory)"/>
+    <rect x="66" y="96" width="28" height="74" rx="5" fill="#1a1d23"/>
+    <rect x="115" y="96" width="28" height="74" rx="5" fill="#1a1d23"/>
+  </g>
+  <rect x="92" y="36" width="25" height="46" rx="8" fill="#96dc2e"/>
+  <rect x="139" y="52" width="25" height="30" rx="8" fill="#96dc2e" opacity=".5"/>
+  <rect x="186" y="64" width="25" height="18" rx="8" fill="#96dc2e" opacity=".25"/>
+</svg>

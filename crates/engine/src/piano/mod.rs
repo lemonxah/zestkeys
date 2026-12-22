@@ -1,5 +1,6 @@
 mod board;
 mod calibration;
+mod tone;
 mod voice;
 
 use crate::kernels::{BLOCK, BUSES};
@@ -13,7 +14,8 @@ pub const FIRST_KEY: u8 = 21;
 pub const LAST_KEY: u8 = 108;
 pub const KEYS: usize = 88;
 
-const OUTPUT: f32 = 0.022;
+const OUTPUT: f32 = 0.042;
+const THUMP: f32 = 3.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Mics {
@@ -98,7 +100,7 @@ pub struct Engine {
     bridge: [f32; BLOCK],
     direct: [[f32; 2]; 2],
     thump: f32,
-    thump_low: f32,
+    thump_low: [f32; 2],
     noise: Rng,
     smooth: Settings,
 }
@@ -130,7 +132,7 @@ impl Engine {
             bridge: [0.0; BLOCK],
             direct: [[0.0; 2]; 2],
             thump: 0.0,
-            thump_low: 0.0,
+            thump_low: [0.0; 2],
             noise: Rng::new(99),
             smooth: settings,
         }
@@ -150,7 +152,7 @@ impl Engine {
         self.bridge = [0.0; BLOCK];
         self.direct = [[0.0; 2]; 2];
         self.thump = 0.0;
-        self.thump_low = 0.0;
+        self.thump_low = [0.0; 2];
     }
 
     pub fn set(&mut self, settings: Settings) {
@@ -184,14 +186,14 @@ impl Engine {
         let range = 4.0f32.powf(1.0 + 2.0 * self.settings.dynamics);
         let speed = 5.5 * range.powf(velocity.min(1.0) - 1.0);
         self.voices[k].strike(speed, self.soft);
-        self.thump = (self.thump + 0.04 + 0.12 * velocity).min(0.6);
+        self.thump = (self.thump + 0.16 * velocity * velocity).min(0.6);
     }
 
     pub fn note_off(&mut self, key: u8) {
         let Some(k) = Self::index(key) else { return };
         if self.held[k] {
             self.held[k] = false;
-            self.thump = (self.thump + 0.06).min(0.6);
+            self.thump = (self.thump + 0.02).min(0.6);
         }
     }
 
@@ -281,7 +283,7 @@ impl Engine {
             let t = place - bus as f32;
             for s in 0..n {
                 bridge[s] += v.own[s];
-                let x = out[s] + knock[s] * 0.25 * cfg.noise;
+                let x = out[s] + knock[s] * cfg.noise;
                 buses[bus][s] += x * (1.0 - t);
                 buses[bus + 1][s] += x * t;
             }
@@ -289,15 +291,17 @@ impl Engine {
         self.bridge = bridge;
 
         let fall = (-dt / 0.022).exp();
+        let soften = 1.0 - (-std::f32::consts::TAU * 380.0 * dt).exp();
         for s in 0..n {
             self.thump *= fall;
             if self.thump < 1.0e-6 {
                 self.thump = 0.0;
-                self.thump_low = 0.0;
+                self.thump_low = [0.0; 2];
                 break;
             }
-            self.thump_low += 0.06 * (self.noise.bipolar() as f32 - self.thump_low);
-            let x = self.thump_low * self.thump * cfg.noise * 6.0;
+            self.thump_low[0] += soften * (self.noise.bipolar() as f32 - self.thump_low[0]);
+            self.thump_low[1] += soften * (self.thump_low[0] - self.thump_low[1]);
+            let x = self.thump_low[1] * self.thump * cfg.noise * THUMP;
             buses[0][s] += x * 0.4;
             buses[1][s] += x;
             buses[2][s] += x * 0.7;

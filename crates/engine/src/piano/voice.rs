@@ -1,5 +1,6 @@
 use super::Settings;
 use super::board::Board;
+use super::tone;
 use crate::kernels::{self, BLOCK, LANES, V};
 use crate::math::{C, Rng, curve, log_curve};
 use std::f64::consts::{PI, TAU};
@@ -13,8 +14,7 @@ const LAST_DAMPED_KEY: usize = 89;
 const SILENCE: f32 = 1.0e-11;
 
 pub fn stiffness(midi: f64, size: f64) -> f64 {
-    let scale = (0.7 * (0.5 - size) * 2.0).exp();
-    scale * 3.0e-4 * ((0.075 * (midi - 60.0)).exp() + (-0.09 * (midi - 21.0)).exp())
+    (0.7 * (0.7 - size) * 2.0).exp() * log_curve(&tone::STIFFNESS, midi)
 }
 
 fn partial_ratio(n: f64, b: f64) -> f64 {
@@ -41,7 +41,8 @@ pub fn fundamental(midi: usize, a4: f64, size: f64) -> f64 {
             stretch -= octave_stretch(m as f64 + 0.5, size) / 12.0;
         }
     }
-    a4 * ((midi as f64 - 69.0) / 12.0 * 2.0f64.ln() + stretch).exp()
+    let extra = curve(&tone::STRETCH, midi as f64) / 1200.0;
+    a4 * (((midi as f64 - 69.0) / 12.0 + extra) * 2.0f64.ln() + stretch).exp()
 }
 
 struct Hammer {
@@ -95,6 +96,9 @@ pub struct Voice {
     long: [[f32; 2]; 2],
     long_rot: [[f32; 2]; 2],
     long_gain: f32,
+    thud: f32,
+    dull: f32,
+    soft_knock: [f32; 2],
 }
 
 fn set(bank: &mut [V], k: usize, x: f64) {
@@ -167,6 +171,17 @@ fn unison(detune: &[f64; 3], strings: usize, loss: f64, bridge: C) -> Unison {
     }
 }
 
+fn planes(loss: f64, bridge: f64, sway: f64) -> Unison {
+    let share = tone::SIDEWAYS;
+    let weights = [C(1.0 - share, 0.0), C(share, 0.0), C::default()];
+    Unison {
+        poles: [C(-loss - bridge, 0.0), C(-loss, sway + 0.4), C::default()],
+        full: weights,
+        soft: weights,
+        count: 2,
+    }
+}
+
 impl Voice {
     pub fn new(midi: usize) -> Self {
         let z = [V::default(); MAX_CHUNKS];
@@ -220,6 +235,9 @@ impl Voice {
             long: [[0.0; 2]; 2],
             long_rot: [[0.0; 2]; 2],
             long_gain: 0.0,
+            thud: 0.1,
+            dull: 0.3,
+            soft_knock: [0.0; 2],
         }
     }
 
@@ -229,6 +247,7 @@ impl Voice {
         self.s_re.fill(V::default());
         self.s_im.fill(V::default());
         self.long = [[0.0; 2]; 2];
+        self.soft_knock = [0.0; 2];
         self.hammer.active = false;
         self.ringing = false;
         self.resonating = false;
@@ -251,8 +270,8 @@ impl Voice {
         let f1 = fundamental(self.midi, cfg.tuning as f64, size);
         let f0 = f1 / (1.0 + b).sqrt();
         let strings = match self.midi {
-            0..=30 => 1,
-            31..=47 => 2,
+            0..=28 => 1,
+            29..=40 => 2,
             _ => 3,
         };
         let mass = log_curve(
@@ -263,24 +282,14 @@ impl Voice {
             &[(21.0, 6.5e-3), (36.0, 4.9e-3), (60.0, 2.97e-3), (96.0, 2.2e-3), (108.0, 2.0e-3)],
             m,
         ) as f32;
-        self.felt_k = log_curve(
-            &[(21.0, 2.0e8), (36.0, 4.0e8), (60.0, 4.5e9), (96.0, 1.5e11), (108.0, 5.0e11)],
-            m,
-        ) as f32;
-        self.felt_p = curve(
-            &[(21.0, 2.2), (36.0, 2.3), (60.0, 2.5), (96.0, 2.6), (108.0, 2.6)],
-            m,
-        ) as f32;
+        self.felt_k = log_curve(&tone::FELT, m) as f32;
+        self.felt_p = curve(&tone::HARDENING, m) as f32;
         let position = (curve(&[(21.0, 0.125), (66.0, 0.12), (96.0, 0.07), (108.0, 0.06)], m)
             * cfg.strike as f64)
             .clamp(0.02, 0.5);
         let felt_width = curve(&[(21.0, 0.008), (60.0, 0.014), (108.0, 0.05)], m);
         let sustain = cfg.sustain as f64;
-        let slow = log_curve(&[(21.0, 0.28), (60.0, 0.5), (84.0, 1.3), (108.0, 5.0)], m) / sustain;
-        let bridge = log_curve(&[(21.0, 0.2), (45.0, 0.28), (60.0, 0.36), (84.0, 0.8), (108.0, 3.0)], m)
-            / sustain;
-        let air = curve(&[(21.0, 2.2e-7), (60.0, 4.0e-7), (108.0, 3.0e-7)], m) / sustain;
-        let cents = 0.45 * (cfg.detune as f64).max(0.05);
+        let cents = 0.9 * (cfg.detune as f64).max(0.05);
         let spread = [
             -1.0 + 0.25 * rng.bipolar(),
             0.9 + 0.25 * rng.bipolar(),
@@ -291,6 +300,8 @@ impl Voice {
         let impedance = 2.0 * mass * f0;
 
         self.dt = dt as f32;
+        self.thud = curve(&tone::KNOCK, m) as f32;
+        self.dull = 1.0 - (-TAU * tone::KNOCK_TONE * dt).exp() as f32;
         self.substeps = (CONTACT_RATE / sample_rate).ceil().max(1.0) as u32;
         let fine = dt / self.substeps as f64;
         self.fine_dt = fine as f32;
@@ -323,15 +334,22 @@ impl Voice {
                 break;
             }
             let omega = TAU * freq;
-            let loss = slow + air * freq * freq + 6.0e-5 * freq / sustain;
-            let mobility = bridge * (0.55 * rng.gauss()).exp() / (1.0 + (freq / 3000.0).powi(2)).sqrt();
+            let loss = tone::at(&tone::LOSS, m, freq).exp() / sustain;
+            let lively = (tone::SCATTER * rng.gauss()).exp();
+            let mobility = tone::at(&tone::BRIDGE, m, freq).exp() * lively / sustain;
             let detune: [f64; 3] =
                 std::array::from_fn(|i| omega * cents * spread[i] * 2.0f64.ln() / 1200.0);
-            let u = unison(&detune, strings, loss, C(mobility, 0.35 * mobility * rng.bipolar()));
+            let sway = 0.35 * mobility * rng.bipolar();
+            let u = if strings > 1 {
+                unison(&detune, strings, loss, C(mobility, sway))
+            } else {
+                planes(loss, 2.0 * mobility, sway)
+            };
             let width = (n * felt_width).powi(2);
             let phi = (n * PI * position).sin() * (-1.6 * width).exp();
             let sign = if p % 2 == 0 { 1.0 } else { -1.0 };
-            let force = impedance * omega * sign * board.voicing((m - 21.0) / 87.0, freq);
+            let force = impedance * omega * sign * board.voicing((m - 21.0) / 87.0, freq)
+                * 10.0f64.powf(tone::at(&tone::LEVEL, m, freq) / 20.0);
             let damper_shape = 0.25 + 0.75 * (n * PI * 0.13).sin().powi(2);
             let rate = damping * damper_shape * (1.0 + 0.06 * n).min(3.0);
             for q in 0..u.count {
@@ -438,11 +456,19 @@ impl Voice {
         let c = self.chunks;
         let mut s = 0;
         while s < n && self.hammer.active {
-            knock[s] += self.contact(hardness);
+            let force = self.contact(hardness) * self.thud;
+            self.soft_knock[0] += self.dull * (force - self.soft_knock[0]);
+            self.soft_knock[1] += self.dull * (self.soft_knock[0] - self.soft_knock[1]);
+            knock[s] += self.soft_knock[1];
             self.own[s] = kernels::total(&self.im[..c]);
             s += 1;
         }
         let mut energy = 1.0;
+        for x in &mut knock[s..n] {
+            self.soft_knock[0] -= self.dull * self.soft_knock[0];
+            self.soft_knock[1] += self.dull * (self.soft_knock[0] - self.soft_knock[1]);
+            *x += self.soft_knock[1];
+        }
         if s < n {
             energy = kernels::ring(
                 &mut self.re[..c],

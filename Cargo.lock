@@ -4204,6 +4204,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "zestkeys"
+version = "0.1.0"
+dependencies = [
+ "iced_baseview",
+]
+
+[[package]]
 name = "zestkeys-c64"
 version = "0.1.0"
 dependencies = [
