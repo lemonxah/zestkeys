@@ -8,6 +8,7 @@ use std::f64::consts::{PI, TAU};
 const MAX_PARTIALS: usize = 120;
 const MAX_CHUNKS: usize = MAX_PARTIALS * 3 / LANES + 1;
 const SYMPATHETIC_PARTIALS: usize = 24;
+const DUPLEX_LOSS: f64 = 12.0;
 const FIRST_DUPLEX: usize = 51;
 const CONTACT_RATE: f32 = 384_000.0;
 const LAST_DAMPED_KEY: usize = 89;
@@ -285,7 +286,7 @@ impl Voice {
             0.9 + 0.25 * rng.bipolar(),
             0.12 + 0.3 * rng.bipolar(),
         ];
-        let damping = log_curve(&[(21.0, 9.0), (40.0, 16.0), (60.0, 32.0), (89.0, 60.0)], m);
+        let damping = log_curve(&[(21.0, 11.0), (40.0, 26.0), (60.0, 58.0), (89.0, 110.0)], m);
         let limit = (0.45 * sr).min(16_000.0);
         let impedance = 2.0 * mass * f0;
 
@@ -346,7 +347,7 @@ impl Voice {
             let sign = if p % 2 == 0 { 1.0 } else { -1.0 };
             let force = impedance * omega * sign * board.voicing((m - 21.0) / 87.0, freq)
                 * 10.0f64.powf(tone::at(&tone::LEVEL, m, freq) / 20.0);
-            let damper_shape = 0.25 + 0.75 * (n * PI * 0.13).sin().powi(2);
+            let damper_shape = 0.4 + 0.6 * (n * PI * 0.13).sin().powi(2);
             let rate = damping * damper_shape * (1.0 + 0.06 * n).min(3.0);
             for q in 0..u.count {
                 let decay = u.poles[q].0;
@@ -392,13 +393,13 @@ impl Voice {
             };
             let parts = [(rear, 1.0), (rear, 1.0), (rear, 1.0), (2.0 * rear, 1.0), (2.0 * rear, 1.0)];
             for (i, (ratio, part)) in parts.into_iter().enumerate() {
-                let freq = f0 * ratio * (rng.bipolar() * 10.0 / 1200.0 * 2.0f64.ln()).exp();
+                let freq = f0 * ratio * (rng.bipolar() * 28.0 / 1200.0 * 2.0f64.ln()).exp();
                 if freq > limit.min(13_000.0) {
                     continue;
                 }
                 let s = SYMPATHETIC_PARTIALS + i;
                 let mobility = tone::at(&tone::BRIDGE, m, freq).exp() * rear * part;
-                let loss = 2.0 * tone::at(&tone::LOSS, m, freq).exp();
+                let loss = DUPLEX_LOSS + 2.0 * tone::at(&tone::LOSS, m, freq).exp();
                 let across = across(freq);
                 let turn = if rng.bipolar() < 0.0 { -1.0 } else { 1.0 };
                 let g = (-(loss + mobility * (1.0 - across)) * dt).exp();

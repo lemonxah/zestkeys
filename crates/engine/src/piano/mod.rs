@@ -197,7 +197,8 @@ impl Engine {
             self.dirty[k] = false;
         }
         let range = 4.0f32.powf(1.0 + 2.0 * self.settings.dynamics);
-        let speed = 5.5 * range.powf(velocity.min(1.0) - 1.0);
+        let touch = 1.0 + 0.015 * self.noise.bipolar() as f32;
+        let speed = 5.5 * range.powf(velocity.min(1.0) - 1.0) * touch;
         self.voices[k].strike(speed, self.soft);
         self.thump = (self.thump + 0.16 * velocity * velocity).min(0.6);
     }
