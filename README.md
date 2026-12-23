@@ -102,6 +102,7 @@ In the two chord modes, the keys below low E play the right hand: **C** down, **
 - **Hammers** are nonlinear felt springs, solved several times per sample while they touch the string. Harder blows compress the felt, so they sound brighter as well as louder.
 - **Strings** are stiff, so their partials stretch upwards. Notes have one, two or three strings, slightly out of tune with each other, hit slightly unevenly, and joined at the bridge. That gives a quick first decay followed by a long singing one.
 - **The bridge** joins all 88 notes. With the pedal down, every open string takes energy from it and gives it back, solved together on every sample. The equations are passive, so they cannot run away.
+- **The start of a high note** builds up over a few milliseconds, as it does when a string sets the bridge and soundboard moving. **The end** rings on briefly, because a damper stops a string's sideways motion more slowly than its up and down motion.
 - **The duplex scale** adds the short, undamped lengths of string behind the bridge.
 - **The soundboard** has 512 modes. They decide how fast each partial fades and what each microphone hears.
 - **The case**, meaning the rim, keybed and action, answers every blow with a short burst of wooden noise. It is never the same twice, so repeated notes do not sound like copies.

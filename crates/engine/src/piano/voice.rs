@@ -6,7 +6,7 @@ use crate::math::{C, Rng, curve, log_curve};
 use std::f64::consts::{PI, TAU};
 
 const MAX_PARTIALS: usize = 120;
-const MAX_CHUNKS: usize = MAX_PARTIALS * 3 / LANES + 1;
+const MAX_CHUNKS: usize = MAX_PARTIALS * 4 / LANES + 1;
 const SYMPATHETIC_PARTIALS: usize = 24;
 const DUPLEX_LOSS: f64 = 12.0;
 const FIRST_DUPLEX: usize = 51;
@@ -17,6 +17,9 @@ const GIVE: f64 = 0.38;
 const ALONG: usize = 5;
 const PULL: [(f64, f64); 4] = [(21.0, 1.0), (40.0, 0.8), (52.0, 0.4), (66.0, 0.0)];
 const STIFF: f32 = 0.35;
+const LINGER: [(f64, f64); 2] = [(52.0, 1.0), (66.0, 0.2)];
+const LATE: [(f64, f64); 2] = [(57.0, 0.0), (66.0, 0.8)];
+const BUILD: [(f64, f64); 3] = [(66.0, 250.0), (84.0, 500.0), (108.0, 2200.0)];
 const SILENCE: f32 = 1.0e-11;
 
 pub fn stiffness(midi: f64, size: f64) -> f64 {
@@ -308,7 +311,10 @@ impl Voice {
         for h in &mut hits {
             *h /= mean;
         }
-        let damping = log_curve(&[(21.0, 11.0), (40.0, 26.0), (60.0, 58.0), (89.0, 110.0)], m);
+        let damping = log_curve(&[(21.0, 11.0), (40.0, 26.0), (60.0, 36.0), (89.0, 30.0)], m);
+        let linger = curve(&LINGER, m);
+        let late = curve(&LATE, m);
+        let build = log_curve(&BUILD, m);
         let limit = (0.45 * sr).min(16_000.0);
         let impedance = 2.0 * mass * f0;
 
@@ -371,7 +377,9 @@ impl Voice {
                 * 10.0f64.powf(tone::at(&tone::LEVEL, m, freq) / 20.0);
             let damper_shape = 0.4 + 0.6 * (n * PI * 0.13).sin().powi(2);
             let rate = damping * damper_shape * (1.0 + 0.06 * n).min(3.0);
+            let slow = (0..u.count).max_by(|i, j| u.poles[*i].0.total_cmp(&u.poles[*j].0)).unwrap_or(0);
             for q in 0..u.count {
+                let grip = if q == slow { linger } else { 1.0 };
                 let decay = u.poles[q].0;
                 let w = omega + u.poles[q].1;
                 let g = (decay * dt).exp();
@@ -387,6 +395,24 @@ impl Voice {
                 set(&mut self.kick_i[1], k, drive * u.soft[q].1);
                 set(&mut self.shape[0], k, phi / (force * struck[0]));
                 set(&mut self.shape[1], k, phi / (force * struck[1]));
+                set(&mut self.rate, k, rate * grip * dt);
+                k += 1;
+            }
+            if late > 0.0 {
+                let sum = |bank: &[C; 3]| bank[..u.count].iter().fold(C::default(), |s, x| s + *x);
+                let (full, soft) = (sum(&u.full), sum(&u.soft));
+                let decay = -loss - build;
+                let g = (decay * dt).exp();
+                set(&mut self.base_r, k, g * (omega * dt).cos());
+                set(&mut self.base_i, k, g * (omega * dt).sin());
+                let gf = (decay * fine).exp();
+                set(&mut self.fine_r, k, gf * (omega * fine).cos());
+                set(&mut self.fine_i, k, gf * (omega * fine).sin());
+                let drive = -late * force * 2.0 * phi / (mass * omega);
+                set(&mut self.kick_r[0], k, drive * full.0);
+                set(&mut self.kick_i[0], k, drive * full.1);
+                set(&mut self.kick_r[1], k, drive * soft.0);
+                set(&mut self.kick_i[1], k, drive * soft.1);
                 set(&mut self.rate, k, rate * dt);
                 k += 1;
             }
@@ -572,8 +598,8 @@ impl Voice {
             self.re.fill(V::default());
             self.im.fill(V::default());
             self.long = [[0.0; 2]; ALONG];
-        self.slack = [0.0; 2];
-        self.under = [0.0; 2];
+            self.slack = [0.0; 2];
+            self.under = [0.0; 2];
             self.ringing = false;
         }
     }
