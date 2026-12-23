@@ -4,7 +4,7 @@
 
 ![ZestKeys Piano](images/shots/piano.png)
 
-Every note comes from a model: a felt hammer meeting coupled strings, wind in a pipe, a finger sliding along a wound string, a voice shaping vowels. That keeps each instrument to a few megabytes, and lets it react to what you do instead of picking a recording.
+Every note comes from a model: a felt hammer meeting coupled strings, wind in a pipe, a finger sliding along a wound string, a voice shaping vowels. That keeps each instrument to about 12 MB, and lets it react to what you do instead of picking a recording.
 
 ## The instruments
 
@@ -75,7 +75,7 @@ Set `ZESTKEYS_NO_CONNECT=1` to start with nothing connected.
 | --- | --- |
 | Pitch bend | Bends every instrument that can bend |
 | Mod wheel | Vibrato, brightness, or the rotary speaker on the drawbar organ |
-| Sustain | Half-pedalling on the piano. The strings and pipes ignore it where a player would |
+| Sustain | Every instrument that can hold a note, with half-pedalling on the piano. The pipe organ and drums ignore it |
 | Sostenuto, soft | On the piano |
 
 ## Playing the guitar
