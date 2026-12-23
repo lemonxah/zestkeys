@@ -12,7 +12,7 @@ const DUPLEX_LOSS: f64 = 12.0;
 const FIRST_DUPLEX: usize = 51;
 const CONTACT_RATE: f32 = 384_000.0;
 const LAST_DAMPED_KEY: usize = 89;
-const UNEVEN: [(f64, f64); 3] = [(41.0, 0.12), (62.0, 0.2), (78.0, 0.6)];
+const UNEVEN: [(f64, f64); 4] = [(41.0, 0.45), (50.0, 0.25), (62.0, 0.22), (78.0, 0.6)];
 const GIVE: f64 = 0.6;
 const SILENCE: f32 = 1.0e-11;
 
