@@ -1,6 +1,7 @@
 pub mod audit;
 mod backdrop;
 pub mod params;
+mod shelf;
 mod stage;
 mod standalone;
 mod ui;
@@ -395,6 +396,7 @@ impl<I: Instrument> Plugin for Shell<I> {
             presets: self.presets.clone(),
             names: I::PRESETS.iter().map(|p| p.name).collect(),
             page: 0,
+            own: None,
             stage: stage::Stage::new(I::layout().scene == Scene::Screen),
             picker: backdrop::Picker::default(),
             on_stage: false,

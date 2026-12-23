@@ -63,6 +63,12 @@ Packages are built for each release and attached to the [releases page](https://
 
 The AppImage opens a small window to choose an instrument. `./zestkeys-*.AppImage piano` goes straight to one, and `--install` copies the plugins to `~/.clap` and `~/.vst3` for your DAW.
 
+## Presets
+
+Click the preset name for the full list. To keep your own settings, open the list, type a name at the bottom and press **Save preset**. Your presets appear in the same list, in every copy of that instrument. The cross next to one deletes it, after a second click.
+
+They are small text files in `~/.config/zestkeys/presets`, so you can copy or share them.
+
 ## Connect a keyboard
 
 The standalone programs find every hardware MIDI input and your main output on their own. They are JACK clients, so with PipeWire they appear in any patchbay: qpwgraph, Helvum, ZestBay.
@@ -99,8 +105,9 @@ In the two chord modes, the keys below low E play the right hand: **C** down, **
 - **The duplex scale** adds the short, undamped lengths of string behind the bridge.
 - **The soundboard** has 512 modes. They decide how fast each partial fades and what each microphone hears.
 - **The case**, meaning the rim, keybed and action, answers every blow with a short burst of wooden noise. It is never the same twice, so repeated notes do not sound like copies.
+- **Low strings** also stretch as they swing. That pulls on the bridge at frequencies between the normal partials, which is the growl of a bass note played hard.
 
-The piano was adjusted against measurements of a Steinway model B, from the freely available [University of Iowa recordings](https://theremin.music.uiowa.edu/MISpiano.html). Only numbers such as decay times and partial levels were used. No recording is included in or played by the plugin.
+The piano was adjusted against measurements of two Steinways: a model B from the freely available [University of Iowa recordings](https://theremin.music.uiowa.edu/MISpiano.html), and the public domain [Splendid Grand Piano](https://github.com/sfzinstruments/SplendidGrandPiano). Only numbers such as decay times and partial levels were used. No recording is included in or played by the plugin.
 
 ## Build
 

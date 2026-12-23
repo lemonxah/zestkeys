@@ -1,4 +1,5 @@
 use crate::backdrop::{self, Picker};
+use crate::shelf::{self, Own, Shelf};
 use crate::stage::{Backdrop, Overlay, Screen, Stage, components};
 use crate::{
     Control, DETAILS, FIRST_PIANO_KEY, LAST_PIANO_KEY, Layout, PresetValues, Scene, Shared, clock,
@@ -31,6 +32,12 @@ const KEYS: Rectangle = Rectangle { x: 20.0, y: 646.0, width: WIDTH - 40.0, heig
 const MARGIN: f32 = 20.0;
 const SPAN: f32 = WIDTH - 40.0;
 const STAGE: Rectangle = Rectangle { x: 262.0, y: 14.0, width: 160.0, height: 34.0 };
+const SLOT: Rectangle = Rectangle { x: 440.0, y: 14.0, width: 320.0, height: 34.0 };
+const NAME: Rectangle = Rectangle { x: 476.0, y: 17.0, width: 248.0, height: 28.0 };
+const MENU_ROWS: usize = 15;
+const MENU_ROW: Size = Size { width: 208.0, height: 30.0 };
+const MENU_HEAD: f32 = 28.0;
+const MENU_FOOT: f32 = 46.0;
 const CELL: Size = Size { width: 82.0, height: 92.0 };
 const START: f32 = 0.75 * std::f32::consts::PI;
 const SWEEP: f32 = 1.5 * std::f32::consts::PI;
@@ -47,6 +54,7 @@ pub struct EditorState {
     pub shared: Arc<Shared>,
     pub layout: Arc<Layout>,
     pub presets: Arc<PresetValues>,
+    pub own: Option<String>,
     pub names: Vec<&'static str>,
     pub page: usize,
     pub stage: Stage,
@@ -64,6 +72,13 @@ pub enum Message {
     End(usize),
     Once(usize, f32),
     Preset(usize),
+    Menu(bool),
+    Own(usize),
+    Drop(usize),
+    Scroll(i8),
+    Type(char),
+    Rub,
+    Save,
     Page(usize),
     Manual(u8),
     Stage(bool),
@@ -93,6 +108,13 @@ pub struct Gui {
     cells: Vec<Cell>,
     plates: Vec<Plate>,
     shown: Shown,
+    menu: bool,
+    shelf: Shelf,
+    own: Vec<Own>,
+    draft: String,
+    fresh: bool,
+    doomed: Option<usize>,
+    scroll: usize,
 }
 
 #[derive(Clone)]
@@ -159,12 +181,20 @@ impl Gui {
     }
 
     pub fn new(state: PersistentState<EditorState>, ctx: IcedNiceContext) -> Self {
+        let shelf = Shelf::new(state.layout.title);
         let mut gui = Self {
+            own: shelf.read(),
+            shelf,
+            draft: String::new(),
+            fresh: true,
+            doomed: None,
+            scroll: 0,
             state,
             ctx,
             cells: Vec::new(),
             plates: Vec::new(),
             shown: Shown { glow: [0.0; 128], held: [0.0; 128], detail: [0.0; DETAILS], peak: [0.0; 2], voices: 0, last_cc: None },
+            menu: false,
         };
         let saved = backdrop::restore(&mut gui.state.stage.options);
         if let Some(path) = saved {
@@ -172,6 +202,29 @@ impl Gui {
         }
         gui.arrange();
         gui
+    }
+
+    fn position(&self) -> usize {
+        let factory = self.state.names.len();
+        match usize::try_from(self.state.shared.preset.load(Relaxed)) {
+            Ok(i) => i,
+            Err(_) => {
+                let own = self.own.iter().position(|o| Some(&o.name) == self.state.own.as_ref());
+                own.map_or(0, |i| factory + i)
+            }
+        }
+    }
+
+    fn title(&self) -> String {
+        match usize::try_from(self.state.shared.preset.load(Relaxed)) {
+            Ok(i) => self.state.names.get(i).copied().unwrap_or("").to_string(),
+            Err(_) => self.state.own.clone().unwrap_or_default(),
+        }
+    }
+
+    fn name_draft(&mut self) {
+        self.draft = shelf::unused(&self.own);
+        self.fresh = true;
     }
 
     fn find(&self, id: &str) -> usize {
@@ -329,7 +382,71 @@ impl Gui {
             Message::Set(p, v) => self.write(p, v),
             Message::End(p) => self.gesture(p, false),
             Message::Once(p, v) => self.once(p, v),
+            Message::Menu(open) => {
+                self.menu = open;
+                self.doomed = None;
+                self.scroll = 0;
+                if open {
+                    self.own = self.shelf.read();
+                    let current = self.position();
+                    self.name_draft();
+                    if current >= self.state.names.len() {
+                        self.draft = self.title();
+                    }
+                }
+            }
+            Message::Own(i) => {
+                self.menu = false;
+                if let Some(own) = self.own.get(i) {
+                    for (param, (id, ptr, _)) in self.state.map.iter().enumerate() {
+                        let value = match own.values.iter().find(|(name, _)| name == id) {
+                            Some((_, v)) => unsafe { ptr.preview_normalized(*v) },
+                            None => unsafe { ptr.default_normalized_value() },
+                        };
+                        self.once(param, value);
+                    }
+                    self.state.own = Some(own.name.clone());
+                    shared.preset.store(-1, Relaxed);
+                }
+            }
+            Message::Drop(i) => {
+                if self.doomed != Some(i) {
+                    self.doomed = Some(i);
+                } else if let Some(own) = self.own.get(i) {
+                    self.shelf.remove(&own.name);
+                    self.own = self.shelf.read();
+                    self.doomed = None;
+                    self.name_draft();
+                }
+            }
+            Message::Scroll(step) => self.scroll = self.scroll.saturating_add_signed(step as isize),
+            Message::Type(c) => {
+                if std::mem::take(&mut self.fresh) {
+                    self.draft.clear();
+                }
+                shelf::extend(&mut self.draft, c);
+            }
+            Message::Rub => {
+                if std::mem::take(&mut self.fresh) {
+                    self.draft.clear();
+                }
+                self.draft.pop();
+            }
+            Message::Save => {
+                let map = self.state.map.iter();
+                let own = Own {
+                    name: self.draft.trim().to_string(),
+                    values: map.map(|(id, ptr, _)| (id.clone(), unsafe { ptr.unmodulated_plain_value() })).collect(),
+                };
+                if self.shelf.write(&own) {
+                    self.menu = false;
+                    self.own = self.shelf.read();
+                    self.state.own = Some(own.name);
+                    shared.preset.store(-1, Relaxed);
+                }
+            }
             Message::Preset(i) => {
+                self.menu = false;
                 let presets = self.state.presets.clone();
                 if let Some(values) = presets.0.get(i) {
                     for (param, value) in values {
@@ -376,6 +493,9 @@ impl Gui {
     pub fn view(&self) -> Element<'_, Message> {
         let face = Canvas::new(self).width(Fill).height(Fill);
         if !self.state.on_stage {
+            if self.menu {
+                return stack![face, Canvas::new(Menu(self)).width(Fill).height(Fill)].into();
+            }
             return face.into();
         }
         let screen = Screen(move |bounds: Rectangle| {
@@ -593,8 +713,8 @@ impl Gui {
         pen.text(self.state.layout.title, Point::new(21.0, 42.0), 22.0, BONE, Align::Left);
         pen.fill(STAGE, 6.0, with_alpha(accent, 0.18));
         pen.text("Stage view", STAGE.center(), 14.0, BONE, Align::Centre);
-        let slot = Rectangle { x: 440.0, y: 14.0, width: 320.0, height: 34.0 };
-        pen.fill(slot, 6.0, PLATE);
+        pen.fill(SLOT, 6.0, PLATE);
+        pen.fill(NAME, 5.0, RIDGE);
         for (side, tip) in [(0, -1.0f32), (1, 1.0)] {
             let c = self.preset_arrow(side).center();
             let arrow = Path::new(|b| {
@@ -605,9 +725,17 @@ impl Gui {
             });
             pen.frame.fill(&arrow, BONE);
         }
-        let preset = self.state.shared.preset.load(Relaxed).max(0) as usize;
-        let name = self.state.names.get(preset).copied().unwrap_or("");
-        pen.text(name, slot.center(), 15.0, BONE, Align::Centre);
+        let name = self.title();
+        pen.text(name, NAME.center(), 15.0, BONE, Align::Centre);
+        let c = Point::new(NAME.x + NAME.width - 16.0, NAME.center_y());
+        let tip = if self.menu { -1.0 } else { 1.0 };
+        let down = Path::new(|b| {
+            b.move_to(Point::new(c.x, c.y + tip * 4.0));
+            b.line_to(Point::new(c.x - 6.0, c.y - tip * 3.0));
+            b.line_to(Point::new(c.x + 6.0, c.y - tip * 3.0));
+            b.close();
+        });
+        pen.frame.fill(&down, self.accent());
         pen.text(
             format!("{} sounding", self.shown.voices),
             Point::new(WIDTH - 200.0, 31.0),
@@ -856,8 +984,7 @@ impl Gui {
         let free = 38911 - self.shown.voices as i32 * 1024;
         let line = format!("64K RAM SYSTEM  {free} BASIC BYTES FREE");
         pen.pixel(line, Point::new(centre, inner.y + 38.0), border, Align::Centre);
-        let preset = self.state.shared.preset.load(Relaxed).max(0) as usize;
-        let name = self.state.names.get(preset).copied().unwrap_or("").to_uppercase();
+        let name = self.title().to_uppercase();
         pen.pixel(format!("LOAD \"{name}\",8,1"), Point::new(left, inner.y + 60.0), border, Align::Left);
         pen.pixel("READY.", Point::new(left, inner.y + 78.0), border, Align::Left);
         if time.fract() < 0.5 {
@@ -1022,6 +1149,234 @@ impl Gui {
     }
 }
 
+struct Menu<'a>(&'a Gui);
+
+#[derive(Clone, Copy, PartialEq)]
+enum Spot {
+    Factory(usize),
+    Own(usize),
+    Cross(usize),
+    Save,
+    Inside,
+    Outside,
+}
+
+impl Menu<'_> {
+    fn grid(&self) -> (usize, usize) {
+        let count = self.0.state.names.len();
+        let columns = count.div_ceil(MENU_ROWS).max(2);
+        (columns, count.div_ceil(columns))
+    }
+
+    fn own_rows(&self) -> (usize, usize) {
+        let (columns, rows) = self.grid();
+        let rows = rows as f32 * MENU_ROW.height;
+        let room = HEIGHT - 12.0 - (SLOT.y + SLOT.height + 6.0) - rows - MENU_HEAD - MENU_FOOT - 16.0;
+        let needed = self.0.own.len().div_ceil(columns);
+        (needed.min((room / MENU_ROW.height) as usize), needed)
+    }
+
+    fn first_row(&self) -> usize {
+        let (shown, needed) = self.own_rows();
+        self.0.scroll.min(needed - shown)
+    }
+
+    fn panel(&self) -> Rectangle {
+        let (columns, rows) = self.grid();
+        let width = columns as f32 * MENU_ROW.width + 16.0;
+        let x = (SLOT.center_x() - width * 0.5).clamp(MARGIN, WIDTH - MARGIN - width);
+        let own = self.own_rows().0;
+        let head = if own > 0 { MENU_HEAD } else { 0.0 };
+        let height = (rows + own) as f32 * MENU_ROW.height + head + MENU_FOOT + 16.0;
+        Rectangle { x, y: SLOT.y + SLOT.height + 6.0, width, height }
+    }
+
+    fn cell(&self, column: usize, y: f32) -> Rectangle {
+        let x = self.panel().x + 8.0 + column as f32 * MENU_ROW.width;
+        Rectangle { x: x + 2.0, y: y + 1.0, width: MENU_ROW.width - 4.0, height: MENU_ROW.height - 2.0 }
+    }
+
+    fn factory(&self, i: usize) -> Rectangle {
+        let rows = self.grid().1;
+        self.cell(i / rows, self.panel().y + 8.0 + (i % rows) as f32 * MENU_ROW.height)
+    }
+
+    fn own_top(&self) -> f32 {
+        self.panel().y + 8.0 + self.grid().1 as f32 * MENU_ROW.height
+    }
+
+    fn own(&self, i: usize) -> Option<Rectangle> {
+        let columns = self.grid().0;
+        let row = (i / columns).checked_sub(self.first_row())?;
+        let y = self.own_top() + MENU_HEAD + row as f32 * MENU_ROW.height;
+        (row < self.own_rows().0).then(|| self.cell(i % columns, y))
+    }
+
+    fn cross(row: Rectangle) -> Rectangle {
+        Rectangle { x: row.x + row.width - 26.0, width: 24.0, ..row }
+    }
+
+    fn foot(&self) -> (Rectangle, Rectangle) {
+        let panel = self.panel();
+        let y = panel.y + panel.height - MENU_FOOT + 6.0;
+        let save = Rectangle { x: panel.x + panel.width - 118.0, y, width: 108.0, height: 32.0 };
+        let field = Rectangle { x: panel.x + 10.0, y, width: panel.width - 138.0, height: 32.0 };
+        (field, save)
+    }
+
+    fn spot(&self, bounds: Rectangle, cursor: mouse::Cursor) -> Spot {
+        let View { k, offset, .. } = self.0.frame(bounds);
+        let Some(p) = cursor.position_in(bounds) else { return Spot::Outside };
+        let p = Point::new((p.x - offset.x) / k, (p.y - offset.y) / k);
+        if let Some(i) = (0..self.0.state.names.len()).find(|i| self.factory(*i).contains(p)) {
+            return Spot::Factory(i);
+        }
+        let hit = (0..self.0.own.len()).find_map(|i| self.own(i).filter(|r| r.contains(p)).map(|r| (i, r)));
+        match hit {
+            Some((i, row)) if Self::cross(row).contains(p) => Spot::Cross(i),
+            Some((i, _)) => Spot::Own(i),
+            None if self.foot().1.contains(p) => Spot::Save,
+            None if self.panel().contains(p) => Spot::Inside,
+            None => Spot::Outside,
+        }
+    }
+
+    fn draw_row(&self, pen: &mut Pen, row: Rectangle, name: &str, current: bool, over: bool) {
+        if current {
+            pen.fill(row, 5.0, with_alpha(self.0.accent(), 0.24));
+        } else if over {
+            pen.fill(row, 5.0, RIDGE);
+        }
+        let ink = if current || over { BONE } else { blend(ASH, BONE, 0.45) };
+        pen.text(name, Point::new(row.x + 12.0, row.center_y()), 14.0, ink, Align::Left);
+    }
+}
+
+impl canvas::Program<Message> for Menu<'_> {
+    type State = ();
+
+    fn update(
+        &self,
+        _state: &mut (),
+        event: &Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> Option<Action<Message>> {
+        use iced::keyboard::{Event::KeyPressed, Key, key::Named};
+        let publish = |m| Some(Action::publish(m).and_capture());
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(_)) => match self.spot(bounds, cursor) {
+                Spot::Factory(i) => publish(Message::Preset(i)),
+                Spot::Own(i) => publish(Message::Own(i)),
+                Spot::Cross(i) => publish(Message::Drop(i)),
+                Spot::Save => publish(Message::Save),
+                Spot::Inside => Some(Action::capture()),
+                Spot::Outside => publish(Message::Menu(false)),
+            },
+            Event::Mouse(mouse::Event::CursorMoved { .. }) => Some(Action::request_redraw()),
+            Event::Mouse(mouse::Event::WheelScrolled { delta }) => {
+                let (shown, needed) = self.own_rows();
+                let up = match delta {
+                    mouse::ScrollDelta::Lines { y, .. } | mouse::ScrollDelta::Pixels { y, .. } => *y > 0.0,
+                };
+                if up && self.0.scroll > 0 {
+                    publish(Message::Scroll(-1))
+                } else if !up && self.first_row() + shown < needed {
+                    publish(Message::Scroll(1))
+                } else {
+                    Some(Action::capture())
+                }
+            }
+            Event::Keyboard(KeyPressed { key, text, modifiers, .. }) => match key {
+                Key::Named(Named::Escape) => publish(Message::Menu(false)),
+                Key::Named(Named::Enter) => publish(Message::Save),
+                Key::Named(Named::Backspace) => publish(Message::Rub),
+                _ if modifiers.control() || modifiers.alt() || modifiers.logo() => None,
+                _ => {
+                    let c = text.as_ref()?.chars().next()?;
+                    if shelf::allowed(c) { publish(Message::Type(c)) } else { Some(Action::capture()) }
+                }
+            },
+            _ => None,
+        }
+    }
+
+    fn draw(
+        &self,
+        _state: &(),
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let gui = self.0;
+        let View { k, offset, .. } = gui.frame(bounds);
+        let mut frame = Frame::new(renderer, bounds.size());
+        frame.translate(offset);
+        frame.scale(k);
+        let mut pen = Pen { frame: &mut frame };
+        let panel = self.panel();
+        let accent = gui.accent();
+        let rim = Rectangle {
+            x: panel.x - 1.0,
+            y: panel.y - 1.0,
+            width: panel.width + 2.0,
+            height: panel.height + 2.0,
+        };
+        pen.fill(rim, 9.0, blend(RIDGE, accent, 0.35));
+        pen.fill(panel, 8.0, PLATE);
+        let over = self.spot(bounds, cursor);
+        let current = gui.position();
+        for (i, name) in gui.state.names.iter().enumerate() {
+            self.draw_row(&mut pen, self.factory(i), name, i == current, over == Spot::Factory(i));
+        }
+        let (shown, needed) = self.own_rows();
+        if shown > 0 {
+            let y = self.own_top() + MENU_HEAD * 0.5 + 2.0;
+            pen.text("Your presets", Point::new(panel.x + 22.0, y), 12.0, accent, Align::Left);
+            if needed > shown {
+                let x = panel.x + panel.width - 22.0;
+                pen.text("Scroll for more", Point::new(x, y), 12.0, ASH, Align::Right);
+            }
+        }
+        for (i, own) in gui.own.iter().enumerate() {
+            let Some(row) = self.own(i) else { continue };
+            let hover = matches!(over, Spot::Own(o) | Spot::Cross(o) if o == i);
+            let doomed = gui.doomed == Some(i);
+            let chosen = gui.state.names.len() + i == current;
+            self.draw_row(&mut pen, row, if doomed { "Delete this preset?" } else { &own.name }, chosen, hover);
+            if hover || doomed {
+                let c = Self::cross(row).center();
+                let red = Color::from_rgb(0.92, 0.34, 0.25);
+                let ink = if doomed || over == Spot::Cross(i) { red } else { ASH };
+                pen.line(Point::new(c.x - 4.5, c.y - 4.5), Point::new(c.x + 4.5, c.y + 4.5), ink, 2.0);
+                pen.line(Point::new(c.x - 4.5, c.y + 4.5), Point::new(c.x + 4.5, c.y - 4.5), ink, 2.0);
+            }
+        }
+        let (field, save) = self.foot();
+        pen.fill(field, 5.0, INK);
+        let left = field.x + 12.0;
+        if gui.draft.is_empty() {
+            pen.text("Type a name", Point::new(left, field.center_y()), 14.0, ASH, Align::Left);
+        } else {
+            let ink = if gui.fresh { blend(ASH, BONE, 0.45) } else { BONE };
+            pen.text(gui.draft.as_str(), Point::new(left, field.center_y()), 14.0, ink, Align::Left);
+        }
+        let known = gui.own.iter().any(|o| o.name == gui.draft.trim());
+        let strength = if over == Spot::Save { 0.55 } else { 0.32 };
+        pen.fill(save, 5.0, with_alpha(accent, strength));
+        pen.text(if known { "Replace" } else { "Save preset" }, save.center(), 13.0, BONE, Align::Centre);
+        vec![frame.into_geometry()]
+    }
+
+    fn mouse_interaction(&self, _state: &(), bounds: Rectangle, cursor: mouse::Cursor) -> mouse::Interaction {
+        match self.spot(bounds, cursor) {
+            Spot::Inside | Spot::Outside => mouse::Interaction::Idle,
+            _ => mouse::Interaction::Pointer,
+        }
+    }
+}
+
 impl canvas::Program<Message> for Gui {
     type State = Interaction;
 
@@ -1066,11 +1421,19 @@ impl canvas::Program<Message> for Gui {
                 if STAGE.contains(p) {
                     return publish(Message::Stage(true));
                 }
-                let count = self.state.names.len();
-                let preset = self.state.shared.preset.load(Relaxed).max(0) as usize;
+                if NAME.contains(p) {
+                    return publish(Message::Menu(true));
+                }
+                let factory = self.state.names.len();
+                let count = factory + self.own.len();
+                let preset = self.position();
                 for (side, step) in [(0, count - 1), (1, 1)] {
                     if self.preset_arrow(side).contains(p) {
-                        return publish(Message::Preset((preset + step) % count));
+                        let next = (preset + step) % count;
+                        return publish(match next.checked_sub(factory) {
+                            Some(own) => Message::Own(own),
+                            None => Message::Preset(next),
+                        });
                     }
                 }
                 if self.state.layout.pages.len() > 1 {
@@ -1238,7 +1601,7 @@ impl canvas::Program<Message> for Gui {
             let p = Point::new((p.x - offset.x) / k, (p.y - offset.y) / k);
             keys.contains(p)
                 || (!self.state.on_stage
-                    && (STAGE.contains(p) || self.cells.iter().any(|c| c.area.contains(p))))
+                    && (STAGE.contains(p) || SLOT.contains(p) || self.cells.iter().any(|c| c.area.contains(p))))
         });
         if over { mouse::Interaction::Pointer } else { mouse::Interaction::default() }
     }

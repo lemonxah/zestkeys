@@ -25,6 +25,11 @@ pub struct Room<const N: usize> {
     diffusers: [[Diffuser; 3]; 2],
     damping: f32,
     rumble: f32,
+    warm: [f32; N],
+    deep: [f32; N],
+    warm_rate: f32,
+    warmth: f32,
+    seconds: f32,
     sample_rate: f32,
 }
 
@@ -58,6 +63,11 @@ impl<const N: usize> Room<N> {
             }),
             damping: 1.0,
             rumble: 1.0 - (-std::f32::consts::TAU * 30.0 / sample_rate).exp(),
+            warm: [0.0; N],
+            deep: [0.0; N],
+            warm_rate: 1.0 - (-std::f32::consts::TAU * 260.0 / sample_rate).exp(),
+            warmth: 1.0,
+            seconds: 1.0,
             sample_rate,
         };
         room.set_decay(1.0);
@@ -69,7 +79,15 @@ impl<const N: usize> Room<N> {
         for i in 0..N {
             let t = self.lines[i].len() as f32 / self.sample_rate;
             self.feedback[i] = 10.0f32.powf(-3.0 * t / seconds);
+            self.deep[i] = 10.0f32.powf(-3.0 * t / (seconds * self.warmth)) - self.feedback[i];
         }
+        self.seconds = seconds;
+    }
+
+    pub fn set_warmth(&mut self, ratio: f32, floor: f32) {
+        self.warmth = ratio;
+        self.rumble = 1.0 - (-std::f32::consts::TAU * floor / self.sample_rate).exp();
+        self.set_decay(self.seconds);
     }
 
     pub fn set_tone(&mut self, cutoff: f32) {
@@ -85,6 +103,7 @@ impl<const N: usize> Room<N> {
         }
         self.low = [0.0; N];
         self.cut = [0.0; N];
+        self.warm = [0.0; N];
     }
 
     pub fn process(&mut self, l: f32, r: f32) -> (f32, f32) {
@@ -100,7 +119,9 @@ impl<const N: usize> Room<N> {
             let tap = self.lines[i][self.at[i]];
             self.low[i] += self.damping * (tap - self.low[i]);
             self.cut[i] += self.rumble * (self.low[i] - self.cut[i]);
-            x[i] = (self.low[i] - self.cut[i]) * self.feedback[i];
+            let y = self.low[i] - self.cut[i];
+            self.warm[i] += self.warm_rate * (y - self.warm[i]);
+            x[i] = y * self.feedback[i] + self.warm[i] * self.deep[i];
             out[i % 2] += if i % 4 < 2 { x[i] } else { -x[i] };
         }
         let mut span = 1;

@@ -76,11 +76,15 @@ impl Picker {
     }
 }
 
-fn file() -> Option<PathBuf> {
+pub fn folder() -> Option<PathBuf> {
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".config")))?;
-    Some(base.join("zestkeys").join("stage.conf"))
+    Some(base.join("zestkeys"))
+}
+
+fn file() -> Option<PathBuf> {
+    Some(folder()?.join("stage.conf"))
 }
 
 pub fn save(options: &Options, photo: Option<&Path>) {

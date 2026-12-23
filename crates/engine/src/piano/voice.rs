@@ -13,7 +13,10 @@ const FIRST_DUPLEX: usize = 51;
 const CONTACT_RATE: f32 = 384_000.0;
 const LAST_DAMPED_KEY: usize = 89;
 const UNEVEN: [(f64, f64); 4] = [(41.0, 0.45), (50.0, 0.25), (62.0, 0.22), (78.0, 0.6)];
-const GIVE: f64 = 0.6;
+const GIVE: f64 = 0.38;
+const ALONG: usize = 5;
+const PULL: [(f64, f64); 4] = [(21.0, 1.0), (40.0, 0.8), (52.0, 0.4), (66.0, 0.0)];
+const STIFF: f32 = 0.35;
 const SILENCE: f32 = 1.0e-11;
 
 pub fn stiffness(midi: f64, size: f64) -> f64 {
@@ -94,9 +97,14 @@ pub struct Voice {
     pub level: f32,
     pub gain: f32,
     pub own: [f32; BLOCK],
-    long: [[f32; 2]; 2],
-    long_rot: [[f32; 2]; 2],
-    long_gain: f32,
+    long: [[f32; 2]; ALONG],
+    long_rot: [[f32; 2]; ALONG],
+    long_gain: [f32; ALONG],
+    pull: f32,
+    slack: [f32; 2],
+    slack_rate: f32,
+    under: [f32; 2],
+    under_rate: f32,
     thud: f32,
     dull: f32,
     soft_knock: [f32; 2],
@@ -227,9 +235,14 @@ impl Voice {
             level: 0.0,
             gain: 1.0,
             own: [0.0; BLOCK],
-            long: [[0.0; 2]; 2],
-            long_rot: [[0.0; 2]; 2],
-            long_gain: 0.0,
+            long: [[0.0; 2]; ALONG],
+            long_rot: [[0.0; 2]; ALONG],
+            long_gain: [0.0; ALONG],
+            pull: 0.0,
+            slack: [0.0; 2],
+            slack_rate: 0.0,
+            under: [0.0; 2],
+            under_rate: 0.0,
             thud: 0.1,
             dull: 0.3,
             soft_knock: [0.0; 2],
@@ -239,7 +252,9 @@ impl Voice {
     pub fn reset(&mut self) {
         self.re.fill(V::default());
         self.im.fill(V::default());
-        self.long = [[0.0; 2]; 2];
+        self.long = [[0.0; 2]; ALONG];
+        self.slack = [0.0; 2];
+        self.under = [0.0; 2];
         self.soft_knock = [0.0; 2];
         self.hammer.active = false;
         self.ringing = false;
@@ -339,7 +354,7 @@ impl Voice {
             let omega = TAU * freq;
             let loss = tone::at(&tone::LOSS, m, freq).exp() / sustain;
             let give = board.give((m - 21.0) / 87.0, freq);
-            let lively = give.0.clamp(0.35, 2.6).powf(GIVE);
+            let lively = give.0.clamp(0.45, 2.2).powf(GIVE);
             let mobility = tone::at(&tone::BRIDGE, m, freq).exp() * lively / sustain;
             let detune: [f64; 3] =
                 std::array::from_fn(|i| omega * cents * spread[i] * 2.0f64.ln() / 1200.0);
@@ -430,11 +445,16 @@ impl Voice {
 
         let ratio = curve(&[(21.0, 27.0), (40.0, 19.0), (64.0, 13.0)], m);
         for (h, rot) in self.long_rot.iter_mut().enumerate() {
-            let f = (f0 * ratio * (h as f64 + 1.0) * (1.0 + 0.02 * rng.bipolar())).min(limit);
-            let g = (-40.0 * dt * (h as f64 + 1.0)).exp();
+            let order = h as f64 + 1.0;
+            let f = (f0 * ratio * order * (1.0 + 0.02 * rng.bipolar())).min(limit);
+            let fall = 45.0 * order.sqrt();
+            let g = (-fall * dt).exp();
             *rot = [(g * (TAU * f * dt).cos()) as f32, (g * (TAU * f * dt).sin()) as f32];
+            self.long_gain[h] = (fall * dt * 2.0 / order.sqrt()) as f32;
         }
-        self.long_gain = (curve(&[(21.0, 1.0), (40.0, 0.7), (64.0, 0.0)], m) * 40.0 * dt) as f32;
+        self.pull = curve(&PULL, m) as f32;
+        self.under_rate = (1.0 - (-TAU * 0.4 * f0 * dt).exp()) as f32;
+        self.slack_rate = (1.0 - (-TAU * 3.0 * f0 * dt).exp()) as f32;
     }
 
     pub fn strike(&mut self, speed: f32, soft: bool) {
@@ -526,22 +546,34 @@ impl Voice {
         self.level = energy.sqrt() * self.gain;
         for x in &mut self.own[..n] {
             *x *= self.gain;
+            for z in &mut self.under {
+                *z += self.under_rate * (*x - *z);
+                *x -= *z;
+            }
         }
-        if self.long_gain > 0.0 {
+        if self.pull > 0.0 {
+            let amount = self.pull * phantom;
             for x in &mut self.own[..n] {
-                let drive = *x * *x * self.long_gain * phantom;
-                for (z, r) in self.long.iter_mut().zip(&self.long_rot) {
-                    let re = z[0] * r[0] - z[1] * r[1] + drive;
+                let tension = *x * *x * amount;
+                self.slack[0] += self.slack_rate * (tension - self.slack[0]);
+                self.slack[1] += self.slack_rate * (self.slack[0] - self.slack[1]);
+                let drive = tension - self.slack[1];
+                let mut sum = drive * STIFF;
+                for ((z, r), g) in self.long.iter_mut().zip(&self.long_rot).zip(&self.long_gain) {
+                    let re = z[0] * r[0] - z[1] * r[1] + drive * g;
                     z[1] = z[0] * r[1] + z[1] * r[0];
                     z[0] = re;
-                    *x += z[1];
+                    sum += z[1];
                 }
+                *x += sum;
             }
         }
         if !self.hammer.active && energy < SILENCE {
             self.re.fill(V::default());
             self.im.fill(V::default());
-            self.long = [[0.0; 2]; 2];
+            self.long = [[0.0; 2]; ALONG];
+        self.slack = [0.0; 2];
+        self.under = [0.0; 2];
             self.ringing = false;
         }
     }

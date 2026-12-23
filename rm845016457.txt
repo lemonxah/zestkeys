@@ -1,0 +1,6 @@
+set noise 0
+set room 0
+set body 1
+0.1 on 84 0.5
+1.5 off 84
+2.5 end 0

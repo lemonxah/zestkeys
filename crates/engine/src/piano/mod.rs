@@ -15,10 +15,12 @@ pub const FIRST_KEY: u8 = 21;
 pub const LAST_KEY: u8 = 108;
 pub const KEYS: usize = 88;
 
-const OUTPUT: f32 = 0.042;
-const THUMP: f32 = 3.0;
+const OUTPUT: f32 = 0.105;
+const CEILING: f32 = 0.78;
+const THUMP: f32 = 2.0;
 const STRUCTURE: f32 = 0.5;
 const RUSTLE: f32 = 1.0;
+const GROWL: f32 = 0.1;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Mics {
@@ -74,7 +76,7 @@ impl Default for Settings {
             body: 0.7,
             noise: 1.0,
             width: 1.0,
-            room: 0.25,
+            room: 0.32,
             mics: Mics::default(),
         }
     }
@@ -111,6 +113,7 @@ pub struct Engine {
     thump_low: [f32; 2],
     noise: Rng,
     smooth: Settings,
+    ride: f32,
 }
 
 impl Engine {
@@ -126,6 +129,7 @@ impl Engine {
         }
         let mut room = Room::new(sample_rate, 0.0231, 0.0611);
         room.set_decay(0.5 + 2.2 * settings.room);
+        room.set_warmth(1.6, 16.0);
         Self {
             sample_rate,
             settings,
@@ -147,6 +151,7 @@ impl Engine {
             thump_low: [0.0; 2],
             noise: Rng::new(99),
             smooth: settings,
+            ride: 1.0,
         }
     }
 
@@ -170,6 +175,7 @@ impl Engine {
         self.direct = [[0.0; 2]; 2];
         self.thump = 0.0;
         self.thump_low = [0.0; 2];
+        self.ride = 1.0;
     }
 
     pub fn set(&mut self, settings: Settings) {
@@ -205,7 +211,7 @@ impl Engine {
         let speed = 5.5 * range.powf(velocity.min(1.0) - 1.0) * touch;
         self.voices[k].strike(speed, self.soft);
         self.case.strike(k as f32 / (KEYS - 1) as f32, (speed / 5.5).powf(1.1));
-        let weight = 0.35 + 0.65 * (k as f32 / 20.0).min(1.0);
+        let weight = 0.2 + 0.8 * (k as f32 / 24.0).min(1.0);
         self.thump = (self.thump + 0.16 * weight * velocity * velocity).min(0.6);
     }
 
@@ -299,7 +305,7 @@ impl Engine {
             let up = self.held[k] || self.latched[k];
             v.move_damper(if up { 0.0 } else { 1.0 - lift }, n, h);
             let mut knock = [0.0f32; BLOCK];
-            v.render(&mut knock[..n], hardness, 0.012);
+            v.render(&mut knock[..n], hardness, GROWL);
             h.own = v.own;
             v.level += h.energy.sqrt();
             let place = k as f32 / (KEYS - 1) as f32 * (BUSES - 1) as f32;
@@ -347,6 +353,8 @@ impl Engine {
         self.case.render(cfg.noise, &mut bl[..n], &mut br[..n]);
 
         const PAN: [f32; BUSES] = [0.68, 0.58, 0.44, 0.34];
+        let press = 1.0 - (-dt / 0.0008).exp();
+        let recover = 1.0 - (-dt / 0.18).exp();
         let high = 1.0 - (-std::f32::consts::TAU * 350.0 * dt).exp();
         let low = 1.0 - (-std::f32::consts::TAU * 7000.0 * dt).exp();
         for s in 0..n {
@@ -367,8 +375,13 @@ impl Engine {
             let (l, r) = (mid + side, mid - side);
             let (wl, wr) = self.room.process(l, r);
             let wet = cfg.room * 0.9;
-            left[s] = limit((l + wl * wet) * cfg.gain * OUTPUT);
-            right[s] = limit((r + wr * wet) * cfg.gain * OUTPUT);
+            let l = (l + wl * wet) * cfg.gain * OUTPUT;
+            let r = (r + wr * wet) * cfg.gain * OUTPUT;
+            let room = CEILING / l.abs().max(r.abs()).max(CEILING);
+            let speed = if room < self.ride { press } else { recover };
+            self.ride += speed * (room - self.ride);
+            left[s] = limit(l * self.ride);
+            right[s] = limit(r * self.ride);
         }
     }
 }

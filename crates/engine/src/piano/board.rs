@@ -10,10 +10,11 @@ const WIDTH: f64 = 1.4;
 const LENGTH: f64 = 1.7;
 const PLATE: f64 = 31.0;
 const EDGE: f64 = 48.0;
-const STEPS: usize = 440;
-const STEPS_PER_OCTAVE: f64 = 48.0;
+const STEPS: usize = 1100;
+const STEPS_PER_OCTAVE: f64 = 120.0;
 const LOWEST: f64 = 25.0;
-const EVENNESS: f64 = 0.65;
+const TOGETHER: f64 = 260.0;
+const EVENNESS: f64 = 0.82;
 const BRIDGE: [(f64, f64); BUSES] = [(0.24, 0.24), (0.36, 0.44), (0.62, 0.68), (0.86, 0.86)];
 
 #[derive(Clone, Copy, Default)]
@@ -117,13 +118,13 @@ impl Board {
         }
         for j in 0..BUSES {
             for i in 0..STEPS {
-                let reach = 48usize;
+                let reach = STEPS_PER_OCTAVE as usize;
                 let (a, b) = (i.saturating_sub(reach), (i + reach).min(STEPS - 1));
                 let mean = (a..=b)
                     .map(|q| db[q].iter().sum::<f64>() / BUSES as f64)
                     .sum::<f64>()
                     / (b - a + 1) as f64;
-                let fix = ((mean - db[i][j]) * EVENNESS).clamp(-14.0, 10.0);
+                let fix = ((mean - db[i][j]) * EVENNESS).clamp(-16.0, 13.0);
                 self.voicing[j][i] = 10.0f64.powf(fix / 20.0) as f32;
                 let level = (a..=b).map(|q| raw[q][j].0.max(1.0e-9).ln()).sum::<f64>() / (b - a + 1) as f64;
                 self.give[j][i] = raw[i][j] * C((-level).exp(), 0.0);
@@ -140,11 +141,13 @@ impl Board {
     }
 
     pub fn voicing(&self, place: f64, freq: f64) -> f64 {
-        let i = ((freq / LOWEST).log2() * STEPS_PER_OCTAVE).clamp(0.0, (STEPS - 1) as f64) as usize;
+        let at = ((freq / LOWEST).log2() * STEPS_PER_OCTAVE).clamp(0.0, STEPS as f64 - 1.001);
+        let (i, u) = (at as usize, at.fract());
         let x = place * (BUSES - 1) as f64;
         let j = (x as usize).min(BUSES - 2);
         let t = x - j as f64;
-        self.voicing[j][i] as f64 * (1.0 - t) + self.voicing[j + 1][i] as f64 * t
+        let read = |bus: usize| self.voicing[bus][i] as f64 * (1.0 - u) + self.voicing[bus][i + 1] as f64 * u;
+        read(j) * (1.0 - t) + read(j + 1) * t
     }
 
     pub fn aim(&mut self, mics: Mics) {
@@ -161,7 +164,8 @@ impl Board {
         }
         let mode = self.modes[k];
         let mics = self.mics;
-        for side in 0..2 {
+        let mut heard = [C::default(); 2];
+        for (side, slot) in heard.iter_mut().enumerate() {
             let offset = (side as f64 - 0.5) * mics.spacing as f64;
             let x = WIDTH * 0.5 + mics.across as f64 + offset;
             let y = LENGTH * 0.5 + mics.along as f64;
@@ -170,9 +174,17 @@ impl Board {
             let plate = Plate { width: WIDTH, length: LENGTH };
             let (re, im) = plate.radiate(mode.m, mode.n, mode.freq, [x, y, h], centre);
             let gain = mode.level * (centre + 0.5);
-            let (c, l) = (k / LANES, k % LANES);
-            self.gout[c][side * 2].0[l] = (re * gain) as f32;
-            self.gout[c][side * 2 + 1].0[l] = (im * gain) as f32;
+            *slot = C(re * gain, im * gain);
+        }
+        let share = 1.0 / (1.0 + (mode.freq / TOGETHER).powi(4));
+        let sum = heard[0] + heard[1];
+        let power = (heard[0].abs().powi(2) + heard[1].abs().powi(2)).sqrt();
+        let centre = sum * C(power * 0.5f64.sqrt() / sum.abs().max(1.0e-12), 0.0);
+        let (c, l) = (k / LANES, k % LANES);
+        for (side, x) in heard.into_iter().enumerate() {
+            let x = x * C(1.0 - share, 0.0) + centre * C(share, 0.0);
+            self.gout[c][side * 2].0[l] = x.0 as f32;
+            self.gout[c][side * 2 + 1].0[l] = x.1 as f32;
         }
         self.pending += 1;
     }

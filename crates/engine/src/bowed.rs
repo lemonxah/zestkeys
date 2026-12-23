@@ -15,6 +15,7 @@ const STICK: f32 = 0.8;
 const SLIDE: f32 = 0.3;
 const OUTPUT: f32 = 0.85;
 const SLIP_SPEED: f32 = 0.12;
+const START: f32 = 0.1;
 
 const SMALL: &[(f64, f64)] = &[
     (150.0, -14.0),
@@ -230,6 +231,7 @@ struct Player {
     velocity: f32,
     bow: f32,
     slipping: bool,
+    fresh: bool,
     age: f32,
     wait: f32,
     cents: f32,
@@ -239,6 +241,22 @@ struct Player {
     pan: f32,
     pluck: f32,
     level: f32,
+}
+
+impl Player {
+    fn swing(&mut self, total: f32, to_bridge: f32) {
+        let share = to_bridge / total;
+        let height = self.speed / share;
+        let wave = |ago: f32| height * ((share + 0.02 - ago / total).rem_euclid(1.0) - 0.5);
+        for ago in 0..(total as usize + 8).min(LINE) {
+            let at = (self.bridge.at + LINE - ago) & (LINE - 1);
+            self.bridge.data[at] = wave(ago as f32 + 1.0);
+            let at = (self.nut.at + LINE - ago) & (LINE - 1);
+            self.nut.data[at] = -wave(ago as f32 + 1.0 + to_bridge);
+        }
+        self.low_b = wave(to_bridge);
+        self.slipping = false;
+    }
 }
 
 pub struct Engine {
@@ -289,6 +307,7 @@ impl Engine {
                     velocity: 0.0,
                     bow: 0.0,
                     slipping: false,
+                    fresh: false,
                     age: 0.0,
                     wait: 0.0,
                     cents: 0.0,
@@ -391,6 +410,7 @@ impl Engine {
             p.velocity = velocity;
             p.bow = 0.0;
             p.slipping = true;
+            p.fresh = true;
             p.age = 0.0;
             p.wait = if solo { 0.0 } else { 0.035 * loose * (1.0 + self.noise.bipolar() as f32) };
             p.cents = 11.0 * loose * self.noise.gauss() as f32;
@@ -525,6 +545,10 @@ impl Engine {
             let keep = 10.0f32.powf(-3.0 / (seconds * freq)).min(0.9995);
             let grit = 0.10 * cfg.grain;
             let bite = press * (1.0 + 0.9 * (-p.age / 0.05).exp());
+            if std::mem::take(&mut p.fresh) && bowing {
+                p.speed = p.wanted * START;
+                p.swing(total, to_bridge);
+            }
             let mut peak = 0.0f32;
             for i in 0..n {
                 let mut sum = 0.0;
@@ -594,5 +618,56 @@ impl Engine {
             left[i] = limit((a + wa * self.wet) * self.gain);
             right[i] = limit((b + wb * self.wet) * self.gain);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn repeats(key: u8, velocity: f32, model: Model) -> (f32, f32) {
+        let rate = 48_000.0;
+        let cfg = Settings { model, vibrato: 0.0, room: 0.0, ..Settings::default() };
+        let mut engine = Engine::new(rate, cfg);
+        engine.note_on(key, velocity);
+        let (mut l, mut r) = (vec![0.0f32; 38_400], vec![0.0f32; 38_400]);
+        engine.render(&mut l, &mut r);
+        let x: Vec<f32> = l.iter().zip(&r).map(|(a, b)| a + b).collect();
+        let x: Vec<f32> = x.windows(2).map(|w| w[1] - 0.95 * w[0]).collect();
+        let x = &x[28_000..];
+        let period = rate / (440.0 * 2.0f32.powf((key as f32 - 69.0) / 12.0));
+        let alike = |lag: usize| {
+            let n = x.len() - lag;
+            let (mut both, mut a, mut b) = (0.0f32, 0.0f32, 0.0f32);
+            for i in 0..n {
+                both += x[i] * x[i + lag];
+                a += x[i] * x[i];
+                b += x[i + lag] * x[i + lag];
+            }
+            both / (a * b).sqrt()
+        };
+        let best = |lag: f32| {
+            let near = (lag * 0.97) as usize..=(lag * 1.03).ceil() as usize;
+            near.map(alike).fold(-1.0, f32::max)
+        };
+        (best(period), best(period * 0.5))
+    }
+
+    #[test]
+    fn notes_keep_their_octave() {
+        let ranges = [(Model::Violin, 55..=84), (Model::Viola, 48..=79), (Model::Cello, 36..=72)];
+        std::thread::scope(|scope| {
+            for (model, keys) in ranges {
+                for velocity in [0.15, 0.6, 1.0] {
+                    let keys = keys.clone();
+                    scope.spawn(move || {
+                        for key in keys {
+                            let (whole, half) = repeats(key, velocity, model);
+                            assert!(whole > 0.6 && half < whole * 0.96, "{model:?} {key} {velocity}: {whole} {half}");
+                        }
+                    });
+                }
+            }
+        });
     }
 }
