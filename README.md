@@ -1,10 +1,17 @@
-<p align="center"><img src="images/zestkeys.svg" width="96" alt=""></p>
-<h1 align="center">ZestKeys</h1>
+<p align="center"><img src="images/zestkeys-logo.png" width="360" alt="ZestKeys, modelled instruments for Linux"></p>
 <p align="center">Eleven instruments that calculate their sound while you play. No samples.<br>CLAP, VST3 and standalone, for Linux. Written in Rust.</p>
+<p align="center"><a href="https://zestworx.com/zestkeys"><b>Hear them and play them in your browser</b></a></p>
+<p align="center"><a href="#the-instruments">Instruments</a> · <a href="#install">Install</a> · <a href="#connect-a-keyboard">Connect a keyboard</a> · <a href="#stage-view">Stage view</a> · <a href="#how-the-piano-works">How it works</a> · <a href="#build">Build</a></p>
 
 ![ZestKeys Piano](images/shots/piano.png)
 
-Every note comes from a model: a felt hammer meeting coupled strings, wind in a pipe, a finger sliding along a wound string, a voice shaping vowels. That keeps each instrument to about 12 MB, and lets it react to what you do instead of picking a recording.
+Every note comes from a model: a felt hammer meeting coupled strings, wind in a pipe, a finger sliding along a wound string, a voice shaping vowels. That keeps each instrument to about 14 MB, and lets it react to what you do instead of picking a recording.
+
+## Quick start
+
+1. Plug in a MIDI keyboard.
+2. Open **ZestKeys** and press **Instruments** to pick one.
+3. Choose a preset from the list at the top, and play.
 
 ## The instruments
 
