@@ -10,6 +10,8 @@ pub struct PianoParams {
     gain: FloatParam,
     #[id = "hardness"]
     hardness: FloatParam,
+    #[id = "brightness"]
+    brightness: FloatParam,
     #[id = "dynamics"]
     dynamics: FloatParam,
     #[id = "strike"]
@@ -52,6 +54,7 @@ impl Default for PianoParams {
         Self {
             gain: decibels("Volume", 0.0, -40.0, 12.0),
             hardness: linear("Hammer Hardness", d.hardness, -1.0, 1.0, ""),
+            brightness: linear("Brightness", d.brightness, -1.0, 1.0, ""),
             dynamics: percent("Dynamics", d.dynamics, 1.0),
             strike: linear("Strike Point", d.strike, 0.4, 2.0, "x"),
             detune: skewed("Unison Detune", d.detune, 0.0, 12.0, "x"),
@@ -77,6 +80,7 @@ fn settings(p: &PianoParams) -> Settings {
     Settings {
         gain: gain(p.gain.value()),
         hardness: p.hardness.value(),
+        brightness: p.brightness.value(),
         dynamics: p.dynamics.value(),
         strike: p.strike.value(),
         detune: p.detune.value(),
@@ -128,7 +132,7 @@ impl Instrument for Piano {
         Preset {
             name: "Felt",
             values: &[
-                ("hardness", -1.0), ("mic_height", 0.25), ("noise", 1.7), ("room", 0.2),
+                ("hardness", -1.0), ("brightness", 0.0), ("mic_height", 0.25), ("noise", 1.7), ("room", 0.2),
                 ("sustain", 0.8), ("gain", 0.5), ("dynamics", 0.35),
             ],
         },
@@ -203,8 +207,8 @@ impl Instrument for Piano {
                     },
                     Section {
                         title: "Output",
-                        columns: 2,
-                        controls: vec![Knob("room", "Room"), Knob("gain", "Volume")],
+                        columns: 3,
+                        controls: vec![Knob("brightness", "Brightness"), Knob("room", "Room"), Knob("gain", "Volume")],
                     },
                 ],
             }],

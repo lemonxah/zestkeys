@@ -14,7 +14,7 @@ const CONTACT_RATE: f32 = 384_000.0;
 const LAST_DAMPED_KEY: usize = 89;
 const UNEVEN: [(f64, f64); 4] = [(41.0, 0.45), (50.0, 0.25), (62.0, 0.22), (78.0, 0.6)];
 const AIR: f64 = 0.15;
-const LIVELY: f32 = 1.0;
+const MEZZO: f32 = 2.1;
 const GIVE: f64 = 0.38;
 const ALONG: usize = 5;
 const PULL: [(f64, f64); 4] = [(21.0, 1.0), (40.0, 0.8), (52.0, 0.4), (66.0, 0.0)];
@@ -315,6 +315,7 @@ impl Voice {
         }
         let damping = log_curve(&[(21.0, 11.0), (40.0, 26.0), (60.0, 36.0), (89.0, 30.0)], m);
         let linger = curve(&LINGER, m);
+        let air = AIR * 6.0f64.powf(-cfg.brightness as f64);
         let late = curve(&LATE, m);
         let build = log_curve(&BUILD, m);
         let limit = (0.45 * sr).min(16_000.0);
@@ -360,7 +361,7 @@ impl Voice {
                 break;
             }
             let omega = TAU * freq;
-            let loss = tone::at(&tone::LOSS, m, freq).exp().max(0.15 + AIR * (freq / 1000.0).powi(2)) / sustain;
+            let loss = tone::at(&tone::LOSS, m, freq).exp().max(0.15 + air * (freq / 1000.0).powi(2)) / sustain;
             let give = board.give((m - 21.0) / 87.0, freq);
             let lively = give.0.clamp(0.45, 2.2).powf(GIVE);
             let mobility = tone::at(&tone::BRIDGE, m, freq).exp() * lively / sustain;
@@ -539,7 +540,7 @@ impl Voice {
         self.ringing
     }
 
-    pub fn render(&mut self, knock: &mut [f32], hardness: f32, phantom: f32) {
+    pub fn render(&mut self, knock: &mut [f32], hardness: f32, lively: f32, phantom: f32) {
         let n = knock.len();
         self.own[..n].fill(0.0);
         if !self.ringing {
@@ -549,7 +550,7 @@ impl Voice {
         let c = self.chunks;
         let mut s = 0;
         while s < n && self.hammer.active {
-            let force = self.contact(hardness) * self.thud;
+            let force = self.contact(hardness, lively) * self.thud;
             self.soft_knock[0] += self.dull * (force - self.soft_knock[0]);
             self.soft_knock[1] += self.dull * (self.soft_knock[0] - self.soft_knock[1]);
             knock[s] += self.soft_knock[1];
@@ -606,10 +607,10 @@ impl Voice {
         }
     }
 
-    fn contact(&mut self, hardness: f32) -> f32 {
+    fn contact(&mut self, hardness: f32, lively: f32) -> f32 {
         let c = self.chunks;
         let bank = self.hammer.soft as usize;
-        let k = self.felt_k * hardness * (self.hammer.speed / 2.1).powf(LIVELY) * if self.hammer.soft { 0.55 } else { 1.0 };
+        let k = self.felt_k * hardness * (self.hammer.speed / MEZZO).powf(if self.hammer.speed < MEZZO { lively } else { 1.0 }) * if self.hammer.soft { 0.55 } else { 1.0 };
         let mut mean = 0.0;
         for _ in 0..self.substeps {
             let h = &mut self.hammer;

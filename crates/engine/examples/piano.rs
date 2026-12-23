@@ -23,6 +23,7 @@ fn main() {
                 "room" => cfg.room = v(2),
                 "body" => cfg.body = v(2),
                 "noise" => cfg.noise = v(2),
+                "bright" => cfg.brightness = v(2),
                 "pedalnoise" => cfg.pedal = v(2),
                 "resonance" => cfg.resonance = v(2),
                 "duplex" => cfg.duplex = v(2),

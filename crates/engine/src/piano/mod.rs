@@ -24,6 +24,7 @@ const TREAD: f32 = 1.8;
 const LANDING: f32 = 0.5;
 const SYMPATHY: f32 = 1.2;
 const REAR: f32 = 4.0;
+const SHINE: f32 = 7.0;
 const GROWL: f32 = 0.1;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -49,6 +50,7 @@ impl Default for Mics {
 pub struct Settings {
     pub gain: f32,
     pub hardness: f32,
+    pub brightness: f32,
     pub dynamics: f32,
     pub strike: f32,
     pub detune: f32,
@@ -70,6 +72,7 @@ impl Default for Settings {
         Self {
             gain: 1.0,
             hardness: 0.0,
+            brightness: 0.4,
             dynamics: 0.5,
             strike: 1.0,
             detune: 1.0,
@@ -92,6 +95,7 @@ impl Settings {
     fn same_strings(&self, o: &Settings) -> bool {
         self.strike == o.strike
             && self.detune == o.detune
+            && self.brightness == o.brightness
             && self.sustain == o.sustain
             && self.size == o.size
             && self.tuning == o.tuning
@@ -123,6 +127,7 @@ pub struct Engine {
     noise: Rng,
     smooth: Settings,
     ride: f32,
+    under_shine: [f32; 2],
 }
 
 impl Engine {
@@ -165,6 +170,7 @@ impl Engine {
             noise: Rng::new(99),
             smooth: settings,
             ride: 1.0,
+            under_shine: [0.0; 2],
         }
     }
 
@@ -192,6 +198,7 @@ impl Engine {
         self.thump = 0.0;
         self.thump_low = [0.0; 2];
         self.ride = 1.0;
+        self.under_shine = [0.0; 2];
     }
 
     pub fn set(&mut self, settings: Settings) {
@@ -298,6 +305,7 @@ impl Engine {
         self.smooth = Settings {
             gain: mix(from.gain, to.gain),
             hardness: to.hardness,
+            brightness: mix(from.brightness, to.brightness),
             resonance: mix(from.resonance, to.resonance),
             duplex: mix(from.duplex, to.duplex),
             body: mix(from.body, to.body),
@@ -312,6 +320,9 @@ impl Engine {
         let lift = ((self.pedal - 0.25) / 0.5).clamp(0.0, 1.0);
         let lift = lift * lift * (3.0 - 2.0 * lift);
         let hardness = 8.0f32.powf(cfg.hardness);
+        let lively = 1.0 - cfg.brightness;
+        let shine = 10.0f32.powf(cfg.brightness * SHINE / 20.0) - 1.0;
+        let split = 1.0 - (-std::f32::consts::TAU * 2600.0 * dt).exp();
 
         self.rustle = (self.rustle + (lift - self.lifted).max((self.lifted - lift) * LANDING)).min(1.0);
         self.lifted = lift;
@@ -322,7 +333,7 @@ impl Engine {
             let up = self.held[k] || self.latched[k];
             v.move_damper(if up { 0.0 } else { 1.0 - lift }, n, h);
             let mut knock = [0.0f32; BLOCK];
-            v.render(&mut knock[..n], hardness, GROWL);
+            v.render(&mut knock[..n], hardness, lively, GROWL);
             h.own = v.own;
             v.level += h.energy.sqrt();
             let place = k as f32 / (KEYS - 1) as f32 * (BUSES - 1) as f32;
@@ -404,6 +415,12 @@ impl Engine {
             }
             let l = bl[s] * cfg.body + dry[0];
             let r = br[s] * cfg.body + dry[1];
+            let mut lit = [l, r];
+            for (x, z) in lit.iter_mut().zip(&mut self.under_shine) {
+                *z += split * (*x - *z);
+                *x += (*x - *z) * shine;
+            }
+            let [l, r] = lit;
             let mid = (l + r) * 0.5;
             let side = (l - r) * 0.5 * cfg.width;
             let (l, r) = (mid + side, mid - side);
