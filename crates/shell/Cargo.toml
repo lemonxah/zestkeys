@@ -16,3 +16,9 @@ iced_widget = { version = "0.14", default-features = false, features = ["wgpu"] 
 
 [lints.cargo]
 unused_dependencies = "allow"
+
+[lints.clippy]
+too_many_arguments = "allow"
+needless_range_loop = "allow"
+type_complexity = "allow"
+approx_constant = "allow"

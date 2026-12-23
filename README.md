@@ -1,40 +1,131 @@
-# ZestKeys
+<p align="center"><img src="images/zestkeys.svg" width="96" alt=""></p>
+<h1 align="center">ZestKeys</h1>
+<p align="center">Ten instruments that calculate their sound while you play. No samples.<br>CLAP, VST3 and standalone, for Linux. Written in Rust.</p>
 
-A family of instrument plugins written in Rust. Everything is computed from models while you play. There are no samples.
+![ZestKeys Piano](images/shots/piano.png)
 
-| Plugin | What it is |
-| --- | --- |
-| ZestKeys Piano | Modelled grand piano: felt hammers, coupled strings, soundboard, movable microphones |
-| ZestKeys Organ | Pipe organ with 36 stops over three manuals and pedal |
-| ZestKeys Guitar | Steel, nylon and electric guitar with pickups, amplifier and cabinet |
-| ZestKeys Strings | Bowed and plucked violin, viola, cello and double bass, solo or section |
-| ZestKeys Drums | Modelled drum kit on the General MIDI layout |
-| ZestKeys Pad | Layered evolving pads |
-| ZestKeys Synth | Virtual analogue polysynth with arpeggiator and effects |
-| ZestKeys C64 | Cycle-level sound chip emulation (6581 and 8580), up to four chips |
+Every note comes from a model: a felt hammer meeting coupled strings, wind in a pipe, a finger sliding along a wound string, a voice shaping vowels. That keeps each instrument to a few megabytes, and lets it react to what you do instead of picking a recording.
 
-Each one is built as a CLAP plugin, a VST3 plugin and a standalone program.
+## The instruments
 
-## Build
+| | What it models | Presets |
+| --- | --- | ---: |
+| **Piano** | A grand piano: hammers, unison strings, soundboard, duplex scale, movable microphones | 7 |
+| **Organ** | A pipe organ with 36 stops, and a drawbar organ with a rotary speaker | 29 |
+| **Guitar** | Steel, nylon and electric, with a real fretting hand, strumming and an amplifier | 20 |
+| **Bass** | Four or five strings, fingers, pick or slap, fretted or fretless | 13 |
+| **Strings** | Violin, viola, cello and double bass, solo or in sections | 11 |
+| **Drums** | A full kit on the General MIDI layout | 7 |
+| **Pad** | Six slow layers that keep moving | 56 |
+| **Scat** | A singer who goes *doo* when you play softly and *DAT!* when you don't | 14 |
+| **Synth** | An analogue polysynth with an arpeggiator and effects | 60 |
+| **C64** | Up to four SID chips, 6581 or 8580, emulated cycle by cycle | 20 |
 
-```sh
-cargo xtask bundle -p zestkeys-piano --release
-cargo build --release --workspace --bins
-```
+Each one has its own plugin, its own program and its own menu entry. Install one or all of them.
 
-Bundles are written to `target/bundled`. Copy the `.clap` files to `~/.clap` and the `.vst3` folders to `~/.vst3`.
-
-## Playing
-
-The standalone programs connect to every hardware MIDI input and to the first stereo output when they start. They are ordinary JACK clients, so you can rewire them in any PipeWire patchbay. Set `ZESTKEYS_NO_CONNECT=1` to start without any connections.
+<table>
+<tr><td><img src="images/shots/organ.png" alt="Organ"></td><td><img src="images/shots/guitar.png" alt="Guitar"></td></tr>
+<tr><td><img src="images/shots/bass.png" alt="Bass"></td><td><img src="images/shots/strings.png" alt="Strings"></td></tr>
+<tr><td><img src="images/shots/drums.png" alt="Drums"></td><td><img src="images/shots/pad.png" alt="Pad"></td></tr>
+<tr><td><img src="images/shots/scat.png" alt="Scat"></td><td><img src="images/shots/synth.png" alt="Synth"></td></tr>
+<tr><td colspan="2" align="center"><img src="images/shots/c64.png" width="50%" alt="C64"></td></tr>
+</table>
 
 ## Stage view
 
-Stage view shows floating notes above an 88-key keyboard. Move the mouse to see its buttons:
+Every instrument can turn into a full-window display of floating notes over an 88-key keyboard, made for recording videos and streaming.
 
-- **Colour**: instrument, pitch, velocity, two hands or 8-bit
-- **Backdrop**: stars, black or your own image
-- **OBS mode**: off, transparent, or a green, blue or magenta key colour
-- **Speed** and **Keyboard** shown or hidden
+![Stage view](images/shots/stage.png)
 
-For a transparent overlay in OBS, set OBS mode to transparent and add the standalone window with *Window Capture (Xcomposite)*.
+Press **Stage view**, then move the mouse to see its buttons.
+
+- **Colour** notes by instrument, pitch, velocity, hand, or in 8-bit colours.
+- **Backdrop**: stars, plain black, or your own picture.
+- **OBS mode**: off, transparent, or a green, blue or magenta key colour.
+- Change the **speed**, or hide the **keyboard**.
+
+![Stage view over a picture](images/shots/backdrop.png)
+
+**As an overlay in OBS:** start the standalone program, set OBS mode to *transparent*, and add its window with *Window Capture (Xcomposite)*. If your compositor blurs transparent windows, turn blur off for this one. If transparency does not work on your setup, choose green and add a *Chroma Key* filter.
+
+## Install
+
+Packages are built for each release and attached to the [releases page](https://github.com/lemonxah/zestkeys/releases).
+
+| System | How |
+| --- | --- |
+| Debian 12, Ubuntu 22.04 and newer | `sudo apt install ./zestkeys_*-debian12_amd64.deb` |
+| Debian 13, Ubuntu 24.04 and newer | `sudo apt install ./zestkeys_*-debian13_amd64.deb` |
+| Fedora | `sudo dnf install ./zestkeys-*.rpm` |
+| Arch | `makepkg -si` in `pkg/arch/zestkeys`, or `pkg/arch/zestkeys-git` for the latest code |
+| Nix | `nix profile install github:lemonxah/zestkeys` |
+| Anything else | The AppImage: one file with every instrument |
+
+The AppImage opens a small window to choose an instrument. `./zestkeys-*.AppImage piano` goes straight to one, and `--install` copies the plugins to `~/.clap` and `~/.vst3` for your DAW.
+
+## Connect a keyboard
+
+The standalone programs find every hardware MIDI input and your main output on their own. They are JACK clients, so with PipeWire they appear in any patchbay: qpwgraph, Helvum, ZestBay.
+
+If your patchbay only allows links it already knows, it may remove the automatic connection straight away. Connect your keyboard to the instrument there once, and it will be remembered.
+
+Set `ZESTKEYS_NO_CONNECT=1` to start with nothing connected.
+
+| Control | What it does |
+| --- | --- |
+| Pitch bend | Bends every instrument that can bend |
+| Mod wheel | Vibrato, brightness, or the rotary speaker on the drawbar organ |
+| Sustain | Half-pedalling on the piano. The strings and pipes ignore it where a player would |
+| Sostenuto, soft | On the piano |
+
+## Playing the guitar
+
+The guitar works out where a hand would be. Two notes cannot sound on one string, a stretch no hand could make is refused, and letting go of a hammered note pulls back to the one below it. Turn off *Real fretboard* to make it take whatever you play.
+
+| Mode | What happens |
+| --- | --- |
+| **Fingers** | Each key is a plucked note |
+| **Lead** | One line. Overlap two notes to hammer on, pull off, or slide when they are far apart |
+| **Strum chords** | Hold a chord and it becomes a guitar shape, strummed down, up, or alternating |
+| **Rhythm patterns** | Hold a chord and the right hand keeps going: twelve patterns, tempo and swing |
+
+In the two chord modes, the keys below low E play the right hand: **C** down, **D** up, **E** muted, **F** palm muted, **G** low strings, **A** high strings, **B** stop.
+
+## How the piano works
+
+- **Hammers** are nonlinear felt springs, solved several times per sample while they touch the string. Harder blows compress the felt, so they sound brighter as well as louder.
+- **Strings** are stiff, so their partials stretch upwards. Notes have one, two or three strings, slightly out of tune with each other and joined at the bridge. That gives a quick first decay followed by a long singing one.
+- **The bridge** joins all 88 notes. With the pedal down, every open string takes energy from it and gives it back, solved together on every sample. The equations are passive, so they cannot run away.
+- **The duplex scale** adds the short, undamped lengths of string behind the bridge.
+- **The soundboard** has 512 modes. They decide how fast each partial fades and what each microphone hears.
+
+The piano was adjusted against measurements of a Steinway model B, from the freely available [University of Iowa recordings](https://theremin.music.uiowa.edu/MISpiano.html). Only numbers such as decay times and partial levels were used. No recording is included in or played by the plugin.
+
+## Build
+
+You need a recent stable Rust, plus the development files for JACK, ALSA, X11, XCB and xkbcommon.
+
+```sh
+./install.sh
+```
+
+This builds everything and installs it for your user. To build a package in a container instead, with Podman or Docker:
+
+```sh
+pkg/appimage/build-appimage.sh
+pkg/deb/build-deb.sh debian:13
+pkg/rpm/build-rpm.sh
+```
+
+`cargo test --release` plays every preset of every instrument and checks that none is silent, broken or too loud.
+
+| Folder | Contents |
+| --- | --- |
+| `crates/engine` | The sound models. No plugin or interface code |
+| `crates/shell` | Everything the instruments share: plugin wrapper, interface, stage view, standalone |
+| `crates/piano`, `organ`, … | One small crate per instrument: its parameters, presets and layout |
+| `crates/launcher` | The window the AppImage opens |
+
+## Licence
+
+[MIT](LICENSE)

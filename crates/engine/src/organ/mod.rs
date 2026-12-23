@@ -307,7 +307,7 @@ fn voice(rank: Rank, key: usize, cfg: &Settings, sample_rate: f32) -> Voicing {
         let tau = if reed { attack } else { attack / n.powf(0.35) };
         rate[c].0[l] = (dt / tau) as f32;
     }
-    let side = if key % 2 == 0 { -1.0 } else { 1.0 };
+    let side = if key.is_multiple_of(2) { -1.0 } else { 1.0 };
     let spread = 0.12 + 0.28 * (1.0 - key as f64 / KEYS as f64);
     Voicing {
         freq: freq as f32,
@@ -427,13 +427,12 @@ impl Engine {
     }
 
     pub fn note_off(&mut self, division: Division, key: u8) {
-        if let Some(k) = Self::index(division, key) {
-            if self.held[division as usize][k] {
+        if let Some(k) = Self::index(division, key)
+            && self.held[division as usize][k] {
                 self.held[division as usize][k] = false;
                 self.stale = true;
                 self.click = (self.click + 0.2).min(1.0);
             }
-        }
     }
 
     pub fn all_notes_off(&mut self) {

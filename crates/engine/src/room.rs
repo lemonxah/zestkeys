@@ -30,7 +30,7 @@ pub struct Room<const N: usize> {
 
 fn next_prime(mut n: usize) -> usize {
     n |= 1;
-    while (3..).step_by(2).take_while(|d| d * d <= n).any(|d| n % d == 0) {
+    while (3..).step_by(2).take_while(|d| d * d <= n).any(|d| n.is_multiple_of(d)) {
         n += 2;
     }
     n

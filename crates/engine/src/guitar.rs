@@ -979,7 +979,7 @@ impl Engine {
             Stroke::Up => true,
             Stroke::Alternate => {
                 self.step += 1;
-                self.step % 2 == 0
+                self.step.is_multiple_of(2)
             }
             Stroke::Keys => return,
         };
@@ -1016,7 +1016,7 @@ impl Engine {
             b'd' => self.strum(false, f * 0.78, 0.0, 0..6),
             b'U' => self.strum(true, f, 0.0, 2..6),
             b'u' => self.strum(true, f * 0.72, 0.0, 1..6),
-            b'x' => self.strum(self.step % 2 == 0, f * 0.7, 1.0, 1..6),
+            b'x' => self.strum(self.step.is_multiple_of(2), f * 0.7, 1.0, 1..6),
             b'm' => self.strum(false, f * 0.9, 0.5, 0..3),
             b'b' => self.pick(low, f, 0.0),
             b'B' => {

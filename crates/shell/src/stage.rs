@@ -519,7 +519,7 @@ impl shader::Primitive for Picture {
         bounds: &Rectangle,
         viewport: &Viewport,
     ) {
-        let density = viewport.scale_factor() as f32;
+        let density = viewport.scale_factor();
         let k = bounds.width / self.width * density;
         let scaled: Vec<Instance> = self
             .instances

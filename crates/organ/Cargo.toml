@@ -18,3 +18,6 @@ nice-plug = { version = "0.4.2", features = ["standalone"] }
 
 zestkeys-engine = { path = "../engine" }
 zestkeys-shell = { path = "../shell" }
+
+[lints]
+workspace = true

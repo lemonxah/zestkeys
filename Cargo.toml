@@ -14,3 +14,9 @@ opt-level = 1
 codegen-units = 1
 lto = "thin"
 strip = "symbols"
+
+[workspace.lints.clippy]
+too_many_arguments = "allow"
+needless_range_loop = "allow"
+type_complexity = "allow"
+approx_constant = "allow"
