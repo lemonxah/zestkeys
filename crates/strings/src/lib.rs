@@ -220,7 +220,7 @@ impl Instrument for Strings {
         Preset {
             name: "Pizzicato Violins",
             values: &[("plucked", 1.0), ("players", 4.0), ("room", 0.4),
-                ("gain", -0.7),
+                ("gain", 3.5),
             ],
         },
         Preset {

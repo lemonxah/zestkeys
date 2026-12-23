@@ -292,7 +292,7 @@ impl Instrument for Guitar {
                 ("sustain", 0.7),
                 ("strum", 14.0),
                 ("noise", 1.6),
-                ("gain", -4.4),
+                ("gain", 0.5),
             ],
         },
         Preset {

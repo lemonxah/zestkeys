@@ -294,7 +294,7 @@ impl Engine {
             return self.note_off(key);
         }
         let cfg = self.settings;
-        let hard = velocity >= cfg.hard;
+        let hard = velocity > cfg.hard;
         let layer = if hard { 2 } else { (velocity >= cfg.hard * 0.65) as usize };
         let list = words(cfg.style)[layer];
         let turn = if cfg.style == Style::Shuffle {

@@ -247,7 +247,7 @@ impl Instrument for Scat {
                 ("spread", 0.6),
                 ("room", 0.6),
                 ("release", 0.6),
-                ("gain", -11.3),
+                ("gain", -6.0),
             ],
         },
         Preset {

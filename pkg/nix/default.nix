@@ -75,7 +75,7 @@ rustPlatform.buildRustPackage {
 
   doInstallCheck = true;
   installCheckPhase = ''
-    test "$(ls $out/bin | wc -l)" = 8
+    test "$(ls $out/bin | wc -l)" = 10
     desktop-file-validate $out/share/applications/*.desktop
   '';
 
