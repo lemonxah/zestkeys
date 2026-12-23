@@ -4122,7 +4122,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "0.1.0-alpha"
+version = "0.1.0"
 dependencies = [
  "nice-plug-xtask",
 ]
@@ -4205,7 +4205,7 @@ dependencies = [
 
 [[package]]
 name = "zestkeys"
-version = "0.1.0-alpha"
+version = "0.1.0"
 dependencies = [
  "nice-plug",
  "zestkeys-bass",
@@ -4224,7 +4224,7 @@ dependencies = [
 
 [[package]]
 name = "zestkeys-bass"
-version = "0.1.0-alpha"
+version = "0.1.0"
 dependencies = [
  "nice-plug",
  "zestkeys-engine",
@@ -4233,7 +4233,7 @@ dependencies = [
 
 [[package]]
 name = "zestkeys-c64"
-version = "0.1.0-alpha"
+version = "0.1.0"
 dependencies = [
  "nice-plug",
  "zestkeys-engine",
@@ -4242,7 +4242,7 @@ dependencies = [
 
 [[package]]
 name = "zestkeys-drums"
-version = "0.1.0-alpha"
+version = "0.1.0"
 dependencies = [
  "nice-plug",
  "zestkeys-engine",
@@ -4251,11 +4251,11 @@ dependencies = [
 
 [[package]]
 name = "zestkeys-engine"
-version = "0.1.0-alpha"
+version = "0.1.0"
 
 [[package]]
 name = "zestkeys-guitar"
-version = "0.1.0-alpha"
+version = "0.1.0"
 dependencies = [
  "nice-plug",
  "zestkeys-engine",
@@ -4264,7 +4264,7 @@ dependencies = [
 
 [[package]]
 name = "zestkeys-organ"
-version = "0.1.0-alpha"
+version = "0.1.0"
 dependencies = [
  "nice-plug",
  "zestkeys-engine",
@@ -4273,7 +4273,7 @@ dependencies = [
 
 [[package]]
 name = "zestkeys-pad"
-version = "0.1.0-alpha"
+version = "0.1.0"
 dependencies = [
  "nice-plug",
  "zestkeys-engine",
@@ -4282,7 +4282,7 @@ dependencies = [
 
 [[package]]
 name = "zestkeys-piano"
-version = "0.1.0-alpha"
+version = "0.1.0"
 dependencies = [
  "nice-plug",
  "zestkeys-engine",
@@ -4291,7 +4291,7 @@ dependencies = [
 
 [[package]]
 name = "zestkeys-scat"
-version = "0.1.0-alpha"
+version = "0.1.0"
 dependencies = [
  "nice-plug",
  "zestkeys-engine",
@@ -4300,7 +4300,7 @@ dependencies = [
 
 [[package]]
 name = "zestkeys-shell"
-version = "0.1.0-alpha"
+version = "0.1.0"
 dependencies = [
  "bytemuck",
  "iced_widget",
@@ -4313,7 +4313,7 @@ dependencies = [
 
 [[package]]
 name = "zestkeys-strings"
-version = "0.1.0-alpha"
+version = "0.1.0"
 dependencies = [
  "nice-plug",
  "zestkeys-engine",
@@ -4322,7 +4322,7 @@ dependencies = [
 
 [[package]]
 name = "zestkeys-synth"
-version = "0.1.0-alpha"
+version = "0.1.0"
 dependencies = [
  "nice-plug",
  "zestkeys-engine",
@@ -4331,7 +4331,7 @@ dependencies = [
 
 [[package]]
 name = "zestkeys-winds"
-version = "0.1.0-alpha"
+version = "0.1.0"
 dependencies = [
  "nice-plug",
  "zestkeys-engine",

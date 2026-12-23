@@ -2,7 +2,7 @@
 %{!?cargo_target:%global cargo_target target}
 
 Name:           zestkeys
-Version:        0.1.0~alpha
+Version:        0.1.0
 Release:        1%{?dist}
 Summary:        Physically modelled instruments
 
