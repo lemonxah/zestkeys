@@ -11,6 +11,6 @@ test:
 install:
     ./install.sh
 
-[doc("Release a version: just release --alpha | --beta | --stable [VERSION] [--dry-run]")]
+[doc("Release a version: just release [--alpha | --beta] [VERSION] [--dry-run]")]
 release *args:
     @pkg/release.sh {{ args }}

@@ -2,8 +2,7 @@ name: Checks
 
 on:
   pull_request:
-  push:
-    tags: ["v*"]
+  workflow_call:
   workflow_dispatch:
 
 permissions:

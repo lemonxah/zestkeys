@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-    echo "usage: just release --alpha | --beta | --stable [VERSION] [--dry-run]" >&2
+    echo "usage: just release [--alpha | --beta] [VERSION] [--dry-run]" >&2
     exit 1
 }
 
@@ -11,18 +11,16 @@ fail() {
     exit 1
 }
 
-CHANNEL=
+CHANNEL=stable
 BASE=
 DRY=
 for arg in "$@"; do
     case "$arg" in
-        --alpha | --beta | --stable) [ -z "$CHANNEL" ] || usage; CHANNEL="${arg#--}" ;;
+        --alpha | --beta) [ "$CHANNEL" = stable ] || usage; CHANNEL="${arg#--}" ;;
         --dry-run) DRY=1 ;;
         *) [[ "$arg" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && -z "$BASE" ]] || usage; BASE="$arg" ;;
     esac
 done
-[ -n "$CHANNEL" ] || usage
-
 cd "$(dirname "$0")/.."
 git fetch --quiet --tags origin
 
@@ -61,18 +59,9 @@ echo "Next release: $TAG"
 git merge-base --is-ancestor origin/main HEAD || fail "GitHub has newer commits, run git pull --rebase first"
 
 pkg/set-version.sh "$VERSION"
-undo() {
-    git checkout --quiet -- Cargo.toml Cargo.lock pkg/arch/zestkeys/PKGBUILD pkg/rpm/zestkeys.spec
-    echo "Nothing was released." >&2
-}
-trap undo ERR
-cargo test --workspace --release --locked --quiet
-cargo clippy --workspace --release --all-targets --locked --quiet -- -D warnings
-trap - ERR
-
 if ! git diff --quiet; then
     git commit --quiet --all --message "Release $VERSION"
 fi
 git tag --annotate "$TAG" --message "ZestKeys $VERSION"
 git push --atomic origin main "$TAG"
-echo "$TAG is pushed. GitHub is building the packages: https://github.com/lemonxah/zestkeys/actions"
+echo "$TAG is pushed. GitHub Actions now tests it, builds the packages and publishes the release: https://github.com/lemonxah/zestkeys/actions"

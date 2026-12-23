@@ -159,10 +159,10 @@ pkg/rpm/build-rpm.sh
 ```sh
 just release --alpha
 just release --beta
-just release --stable
+just release
 ```
 
-Each one picks the next version, runs the tests, then tags and pushes. GitHub builds the packages and publishes them, marking alphas and betas as pre-releases. Add a version such as `0.2.0` to start a new one, or `--dry-run` to only see which version comes next. Text in `pkg/notes/v<version>.md` becomes the release notes.
+Each one picks the next version, tags it and pushes. GitHub Actions then runs the tests, builds the packages and publishes them on the releases page, with alphas and betas marked as pre-releases. If a test or a package fails, nothing is published. Add a version such as `0.2.0` to start a new one, or `--dry-run` to only see which version comes next. Text in `pkg/notes/v<version>.md` becomes the release notes.
 
 ## Licence
 
