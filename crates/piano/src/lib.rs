@@ -30,6 +30,8 @@ pub struct PianoParams {
     body: FloatParam,
     #[id = "noise"]
     noise: FloatParam,
+    #[id = "pedal_noise"]
+    pedal_noise: FloatParam,
     #[id = "width"]
     width: FloatParam,
     #[id = "room"]
@@ -60,6 +62,7 @@ impl Default for PianoParams {
             duplex: percent("Duplex Scale", d.duplex, 3.0),
             body: percent("Soundboard", d.body, 1.0),
             noise: percent("Mechanical Noise", d.noise, 3.0),
+            pedal_noise: percent("Pedal Noise", d.pedal, 3.0),
             width: percent("Stereo Width", d.width, 1.5),
             room: percent("Room", d.room, 1.0),
             mic_across: linear("Mic Left/Right", d.mics.across, -1.5, 1.5, " m"),
@@ -84,6 +87,7 @@ fn settings(p: &PianoParams) -> Settings {
         duplex: p.duplex.value(),
         body: p.body.value(),
         noise: p.noise.value(),
+        pedal: p.pedal_noise.value(),
         width: p.width.value(),
         room: p.room.value(),
         mics: Mics {
@@ -160,12 +164,13 @@ impl Instrument for Piano {
                 sections: vec![
                     Section {
                         title: "Hammers",
-                        columns: 4,
+                        columns: 5,
                         controls: vec![
                             Knob("hardness", "Hardness"),
                             Knob("strike", "Strike point"),
                             Knob("dynamics", "Dynamics"),
                             Knob("noise", "Action noise"),
+                            Knob("pedal_noise", "Pedal noise"),
                         ],
                     },
                     Section {

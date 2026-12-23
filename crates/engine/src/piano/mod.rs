@@ -19,7 +19,9 @@ const OUTPUT: f32 = 0.105;
 const CEILING: f32 = 0.78;
 const THUMP: f32 = 2.0;
 const STRUCTURE: f32 = 0.5;
-const RUSTLE: f32 = 1.0;
+const BRUSH: f32 = 0.9;
+const TREAD: f32 = 1.8;
+const LANDING: f32 = 0.5;
 const SYMPATHY: f32 = 1.2;
 const REAR: f32 = 4.0;
 const GROWL: f32 = 0.1;
@@ -57,6 +59,7 @@ pub struct Settings {
     pub duplex: f32,
     pub body: f32,
     pub noise: f32,
+    pub pedal: f32,
     pub width: f32,
     pub room: f32,
     pub mics: Mics,
@@ -77,6 +80,7 @@ impl Default for Settings {
             duplex: 1.0,
             body: 0.7,
             noise: 1.0,
+            pedal: 1.0,
             width: 1.0,
             room: 0.32,
             mics: Mics::default(),
@@ -108,6 +112,9 @@ pub struct Engine {
     halos: Vec<Halo>,
     lifted: f32,
     rustle: f32,
+    tread: f32,
+    felt: [f32; 2],
+    wood: [f32; 2],
     case: case::Case,
     room: Room<8>,
     direct: [[f32; 2]; 2],
@@ -147,6 +154,9 @@ impl Engine {
             halos,
             lifted: 0.0,
             rustle: 0.0,
+            tread: 0.0,
+            felt: [0.0; 2],
+            wood: [0.0; 2],
             case: case::Case::new(sample_rate),
             room,
             direct: [[0.0; 2]; 2],
@@ -167,6 +177,9 @@ impl Engine {
             (h.re, h.im, h.energy) = (Default::default(), Default::default(), 0.0);
         }
         self.rustle = 0.0;
+        self.tread = 0.0;
+        self.felt = [0.0; 2];
+        self.wood = [0.0; 2];
         self.lifted = 0.0;
         self.room.reset();
         self.case.reset();
@@ -289,6 +302,7 @@ impl Engine {
             duplex: mix(from.duplex, to.duplex),
             body: mix(from.body, to.body),
             noise: mix(from.noise, to.noise),
+            pedal: mix(from.pedal, to.pedal),
             width: mix(from.width, to.width),
             room: mix(from.room, to.room),
             ..to
@@ -299,7 +313,7 @@ impl Engine {
         let lift = lift * lift * (3.0 - 2.0 * lift);
         let hardness = 8.0f32.powf(cfg.hardness);
 
-        self.rustle = (self.rustle + 0.5 * (lift - self.lifted).max(0.0)).min(0.5);
+        self.rustle = (self.rustle + (lift - self.lifted).max((self.lifted - lift) * LANDING)).min(1.0);
         self.lifted = lift;
 
         let mut buses = [[0.0f32; BLOCK]; BUSES];
@@ -321,12 +335,29 @@ impl Engine {
                 buses[bus + 1][s] += x * t;
             }
         }
-        if self.rustle > 1.0e-6 {
-            let calm = (-dt / 0.045).exp();
-            for b in &mut bridge[..n] {
+        if self.rustle.max(self.tread) > 1.0e-5 {
+            let tau = std::f32::consts::TAU;
+            let calm = (-dt / 0.055).exp();
+            let swell = 1.0 - (-dt / 0.012).exp();
+            let felt = 1.0 - (-tau * 260.0 * dt).exp();
+            let wood = 1.0 - (-tau * 85.0 * dt).exp();
+            let even = (self.sample_rate / 48_000.0).sqrt() * cfg.pedal;
+            for s in 0..n {
                 self.rustle *= calm;
-                *b += self.noise.bipolar() as f32 * self.rustle * cfg.noise * RUSTLE;
+                self.tread += swell * (self.rustle - self.tread);
+                let x = self.noise.bipolar() as f32 * self.tread * even;
+                self.felt[0] += felt * (x - self.felt[0]);
+                self.felt[1] += felt * (self.felt[0] - self.felt[1]);
+                self.wood[0] += wood * (x - self.wood[0]);
+                self.wood[1] += wood * (self.wood[0] - self.wood[1]);
+                bridge[s] += self.felt[1] * BRUSH;
+                buses[0][s] += self.wood[1] * TREAD * 0.5;
+                buses[1][s] += self.wood[1] * TREAD;
+                buses[2][s] += self.wood[1] * TREAD * 0.5;
             }
+        } else {
+            self.felt = [0.0; 2];
+            self.wood = [0.0; 2];
         }
 
         let fall = (-dt / 0.022).exp();

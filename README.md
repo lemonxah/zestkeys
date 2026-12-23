@@ -105,7 +105,7 @@ In the two chord modes, the keys below low E play the right hand: **C** down, **
 - **The start of a high note** builds up over a few milliseconds, as it does when a string sets the bridge and soundboard moving. **The end** rings on briefly, because a damper stops a string's sideways motion more slowly than its up and down motion.
 - **The duplex scale** adds the short, undamped lengths of string behind the bridge.
 - **The soundboard** has 512 modes. They decide how fast each partial fades and what each microphone hears.
-- **The case**, meaning the rim, keybed and action, answers every blow with a short wooden knock made of 56 damped modes. It varies a little each time, so repeated notes do not sound like copies.
+- **The case**, meaning the rim, keybed and action, answers every blow with a short wooden knock made of 56 damped modes. It varies a little each time, so repeated notes do not sound like copies. The pedal has its own soft felt sound, with a **Pedal noise** knob.
 - **Low strings** also stretch as they swing. That pulls on the bridge at frequencies between the normal partials, which is the growl of a bass note played hard.
 
 The piano was adjusted against measurements of two Steinways: a model B from the freely available [University of Iowa recordings](https://theremin.music.uiowa.edu/MISpiano.html), and the public domain [Splendid Grand Piano](https://github.com/sfzinstruments/SplendidGrandPiano). Only numbers such as decay times and partial levels were used. No recording is included in or played by the plugin.
