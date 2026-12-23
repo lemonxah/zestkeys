@@ -72,6 +72,7 @@ Packages are built for each release and attached to the [releases page](https://
 | Arch | `makepkg -si` in `pkg/arch/zestkeys`, or `pkg/arch/zestkeys-git` for the latest code |
 | Nix | `nix profile install github:lemonxah/zestkeys` |
 | Anything else | The AppImage: one file with every instrument |
+| Plain binaries | Unpack `zestkeys-*-linux-x86_64.tar.xz` and run programs from `bin`, or run `./install.sh` to install for your user |
 
 The AppImage opens ZestKeys with every instrument in one window. `./zestkeys-*.AppImage piano` starts on one of them, and `--install` copies the plugins to `~/.clap` and `~/.vst3` for your DAW.
 
@@ -163,6 +164,8 @@ just release
 ```
 
 Each one picks the next version, tags it and pushes. GitHub Actions then runs the tests, builds the packages and publishes them on the releases page, with alphas and betas marked as pre-releases. If a test or a package fails, nothing is published. Add a version such as `0.2.0` to start a new one, or `--dry-run` to only see which version comes next. Text in `pkg/notes/v<version>.md` becomes the release notes.
+
+A stable release also goes to the [AUR](https://aur.archlinux.org/packages/zestkeys): `just release` waits for GitHub to publish it, then pushes the new `PKGBUILD`. Alphas and betas are left out. If the wait is interrupted, run `just aur` later. `just aur --build --no-push` builds the package without pushing.
 
 Once the release is out, `just ppa` signs the source package and uploads it to the [Ubuntu PPA](https://launchpad.net/~lemonxah/+archive/ubuntu/tools), where Launchpad builds it for Ubuntu 24.04 and 26.04. Use `just ppa --rev 2` to upload the same version again. `pkg/deb/test-source-build.sh ubuntu:24.04` tries that build on your own computer first.
 

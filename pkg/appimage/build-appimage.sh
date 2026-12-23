@@ -13,6 +13,7 @@ cargo build --workspace --release --locked
 rm -rf "$APPDIR"
 mkdir -p "$OUT"
 pkg/stage.sh "$APPDIR/usr" "$CARGO_TARGET_DIR/release"
+pkg/tarball/build-tarball.sh "$APPDIR/usr" "$VERSION"
 
 SYSTEM="/usr/lib/$(gcc -print-multiarch)"
 for lib in libxkbcommon.so.0 libxkbcommon-x11.so.0 libxcb-xkb.so.1 libXcursor.so.1 libX11-xcb.so.1 libwayland-client.so.0; do

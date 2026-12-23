@@ -59,6 +59,12 @@ main() {
     [ -z "$(git status --porcelain)" ] || fail "commit or stash your changes first"
     git merge-base --is-ancestor origin/main HEAD || fail "GitHub has newer commits, run git pull --rebase first"
 
+    if [ "$CHANNEL" = stable ]; then
+        command -v makepkg >/dev/null || fail "makepkg is needed to update the AUR"
+        gh auth status >/dev/null 2>&1 || fail "log in with gh auth login first"
+        ssh -o BatchMode=yes aur@aur.archlinux.org help >/dev/null 2>&1 || fail "cannot log in to the AUR over SSH"
+    fi
+
     pkg/set-version.sh "$VERSION"
     if ! git diff --quiet; then
         git commit --quiet --all --message "Release $VERSION"
@@ -66,6 +72,19 @@ main() {
     git tag --annotate "$TAG" --message "ZestKeys $VERSION"
     git push --atomic origin main "$TAG"
     echo "$TAG is pushed. GitHub Actions now tests it, builds the packages and publishes the release: https://github.com/lemonxah/zestkeys/actions"
+    [ "$CHANNEL" = stable ] || exit 0
+
+    echo "Waiting for the release before updating the AUR. If you stop here, run just aur once it is published."
+    RUN=
+    for _ in {1..30}; do
+        RUN=$(gh run list --repo lemonxah/zestkeys --workflow release.yml --branch "$TAG" --limit 1 --json databaseId --jq '.[].databaseId' || true)
+        [ -z "$RUN" ] || break
+        sleep 5
+    done
+    [ -n "$RUN" ] || fail "no release run found for $TAG. Run just aur once it is published."
+    gh run watch "$RUN" --repo lemonxah/zestkeys --interval 30 --exit-status >/dev/null \
+        || fail "the release run did not succeed or could not be followed, so the AUR was not updated. Run just aur once $TAG is published."
+    pkg/arch/release-aur.sh
 }
 
 main "$@"; exit
