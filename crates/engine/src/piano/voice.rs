@@ -12,6 +12,7 @@ const DUPLEX_LOSS: f64 = 12.0;
 const FIRST_DUPLEX: usize = 51;
 const CONTACT_RATE: f32 = 384_000.0;
 const LAST_DAMPED_KEY: usize = 89;
+const UNEVEN: [(f64, f64); 3] = [(41.0, 0.12), (62.0, 0.2), (78.0, 0.6)];
 const GIVE: f64 = 0.6;
 const SILENCE: f32 = 1.0e-11;
 
@@ -112,7 +113,7 @@ struct Unison {
     count: usize,
 }
 
-fn unison(detune: &[f64; 3], strings: usize, loss: f64, bridge: C) -> Unison {
+fn unison(detune: &[f64; 3], hits: &[f64; 3], strings: usize, loss: f64, bridge: C) -> Unison {
     let mut spread = 1.0;
     loop {
         let d: [C; 3] = std::array::from_fn(|i| C(-loss, detune[i] * spread));
@@ -156,7 +157,7 @@ fn unison(detune: &[f64; 3], strings: usize, loss: f64, bridge: C) -> Unison {
         }
         let struck = if strings > 1 { strings - 1 } else { 1 };
         let residue = |k: usize, hit: usize| {
-            let numerator = (0..hit).fold(C(0.0, 0.0), |p, j| p + product(roots[k], j));
+            let numerator = (0..hit).fold(C(0.0, 0.0), |p, j| p + C(hits[j], 0.0) * product(roots[k], j));
             let slope = (0..strings)
                 .filter(|j| *j != k)
                 .fold(C(1.0, 0.0), |p, j| p * (roots[k] - roots[j]));
@@ -280,12 +281,18 @@ impl Voice {
             .clamp(0.02, 0.5);
         let felt_width = curve(&[(21.0, 0.008), (60.0, 0.014), (108.0, 0.05)], m);
         let sustain = cfg.sustain as f64;
-        let cents = 0.9 * (cfg.detune as f64).max(0.05);
+        let cents = curve(&[(41.0, 0.30), (54.0, 0.60), (66.0, 0.75), (84.0, 0.90)], m) * (cfg.detune as f64).max(0.05);
         let spread = [
-            -1.0 + 0.25 * rng.bipolar(),
-            0.9 + 0.25 * rng.bipolar(),
-            0.12 + 0.3 * rng.bipolar(),
+            -0.5 + 0.2 * rng.bipolar(),
+            1.1 + 0.2 * rng.bipolar(),
+            0.2 * rng.bipolar(),
         ];
+        let uneven = curve(&UNEVEN, m);
+        let mut hits: [f64; 3] = std::array::from_fn(|i| 1.0 + uneven * [0.8, -1.0, 0.5][i] * (1.0 + 0.4 * rng.bipolar()));
+        let mean = hits[..strings].iter().sum::<f64>() / strings as f64;
+        for h in &mut hits {
+            *h /= mean;
+        }
         let damping = log_curve(&[(21.0, 11.0), (40.0, 26.0), (60.0, 58.0), (89.0, 110.0)], m);
         let limit = (0.45 * sr).min(16_000.0);
         let impedance = 2.0 * mass * f0;
@@ -338,7 +345,7 @@ impl Voice {
                 std::array::from_fn(|i| omega * cents * spread[i] * 2.0f64.ln() / 1200.0);
             let sway = mobility * (GIVE * give.1 / give.0.max(0.25)).clamp(-0.8, 0.8);
             let u = if strings > 1 {
-                unison(&detune, strings, loss, C(mobility, sway))
+                unison(&detune, &hits, strings, loss, C(mobility, sway))
             } else {
                 planes(loss, 2.0 * mobility, sway)
             };

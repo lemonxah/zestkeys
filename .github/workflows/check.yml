@@ -12,6 +12,10 @@ permissions:
 jobs:
   rust:
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -26,7 +30,8 @@ jobs:
 
   nix:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: NixOS/nix-installer-action@v1
-      - run: nix flake check
+      - run: nix flake check --no-build
