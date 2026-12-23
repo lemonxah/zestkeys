@@ -1,0 +1,23 @@
+[package]
+name = "zestkeys-winds"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "zestkeys_winds"
+crate-type = ["cdylib", "lib"]
+
+[[bin]]
+name = "zestkeys-winds-standalone"
+path = "src/main.rs"
+
+[dependencies]
+nice-plug = { version = "0.4.2", features = ["standalone"] }
+
+zestkeys-engine = { path = "../engine" }
+zestkeys-shell = { path = "../shell" }
+
+[lints]
+workspace = true

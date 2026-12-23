@@ -999,6 +999,62 @@ impl Gui {
                     }
                 }
             }
+            Scene::Holes => {
+                let middle = scene.center_y();
+                let (left, right) = (scene.x + 24.0, scene.x + scene.width - 24.0);
+                let bore = |x: f32| {
+                    let t = (x - left) / (right - left);
+                    scene.height * (0.13 + 0.10 * (1.0 - t) + 0.17 * (-t * 14.0).exp())
+                };
+                let body = Path::new(|b| {
+                    b.move_to(Point::new(left, middle - bore(left)));
+                    for i in 1..=60 {
+                        let x = left + (right - left) * i as f32 / 60.0;
+                        b.line_to(Point::new(x, middle - bore(x)));
+                    }
+                    for i in (0..=60).rev() {
+                        let x = left + (right - left) * i as f32 / 60.0;
+                        b.line_to(Point::new(x, middle + bore(x)));
+                    }
+                    b.close();
+                });
+                pen.frame.fill(&body, blend(INK, accent, 0.20));
+                pen.frame.stroke(&body, Stroke::default().with_color(with_alpha(accent, 0.45)).with_width(1.4));
+                let glow = |key: u8| self.shown.glow[key as usize];
+                let sounding = (low..=high).rev().find(|k| glow(*k) > 0.04);
+                for key in low..=high {
+                    let area = Self::key_area(key, KEYS);
+                    let centre = Point::new(area.x + area.width * 0.5, middle);
+                    let size = (bore(centre.x) * 0.36).min(4.6);
+                    let own = glow(key);
+                    let open = sounding.is_some_and(|k| key < k);
+                    let rim = Path::circle(centre, size);
+                    let c = if open { INK } else { blend(Color::from_rgb(0.62, 0.60, 0.55), accent, own) };
+                    pen.frame.fill(&rim, c);
+                    pen.frame.stroke(&rim, Stroke::default().with_color(with_alpha(BONE, 0.45)).with_width(1.0));
+                }
+                if let Some(key) = sounding {
+                    let area = Self::key_area(key, KEYS);
+                    let from = area.x + area.width * 0.5;
+                    let swing = (clock() as f32 * 40.0).sin();
+                    for side in [-1.0f32, 1.0] {
+                        let wave = Path::new(|b| {
+                            for i in 0..=80 {
+                                let t = i as f32 / 80.0;
+                                let x = from + (right - from) * t;
+                                let y = middle + side * swing * bore(x) * 0.8 * (t * std::f32::consts::PI).sin();
+                                if i == 0 {
+                                    b.move_to(Point::new(x, y));
+                                } else {
+                                    b.line_to(Point::new(x, y));
+                                }
+                            }
+                        });
+                        let c = with_alpha(accent, 0.25 + 0.6 * glow(key));
+                        pen.frame.stroke(&wave, Stroke::default().with_color(c).with_width(1.8));
+                    }
+                }
+            }
             Scene::Pads { names } => {
                 let rows = if scene.height > 200.0 { 2 } else { 1 };
                 let columns = names.len().div_ceil(rows);

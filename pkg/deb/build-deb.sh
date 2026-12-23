@@ -34,7 +34,7 @@ Installed-Size: $(du -sk "$TREE" | cut -f1)
 Maintainer: lemonxah <lemonxah@users.noreply.github.com>
 Homepage: https://github.com/lemonxah/zestkeys
 Description: Physically modelled instruments
- Piano, organ, guitar, bass, strings, drums, pad, scat singer, synthesizer and SID chip as
+ Piano, organ, guitar, bass, strings, winds, drums, pad, scat singer, synthesizer and SID chip as
  CLAP and VST3 plugins and as standalone programs. Every sound is computed
  while you play. No samples are used.
 EOF

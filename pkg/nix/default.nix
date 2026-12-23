@@ -75,15 +75,15 @@ rustPlatform.buildRustPackage {
 
   doInstallCheck = true;
   installCheckPhase = ''
-    test "$(ls $out/bin | wc -l)" = 10
+    test "$(ls $out/bin | wc -l)" = 12
     desktop-file-validate $out/share/applications/*.desktop
   '';
 
   meta = {
-    description = "Physically modelled piano, organ, guitar, bass, strings, drums, pad, scat singer, synth and SID instruments";
+    description = "Physically modelled piano, organ, guitar, bass, strings, winds, drums, pad, scat singer, synth and SID instruments";
     homepage = "https://github.com/lemonxah/zestkeys";
     license = lib.licenses.mit;
     platforms = [ "x86_64-linux" ];
-    mainProgram = "zestkeys-piano";
+    mainProgram = "zestkeys";
   };
 }

@@ -13,6 +13,7 @@ zestkeys-organ = { path = "../organ" }
 zestkeys-guitar = { path = "../guitar" }
 zestkeys-bass = { path = "../bass" }
 zestkeys-strings = { path = "../strings" }
+zestkeys-winds = { path = "../winds" }
 zestkeys-drums = { path = "../drums" }
 zestkeys-pad = { path = "../pad" }
 zestkeys-scat = { path = "../scat" }

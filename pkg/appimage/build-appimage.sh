@@ -12,7 +12,7 @@ NAME="zestkeys-$VERSION-x86_64.AppImage"
 cargo build --workspace --release --locked
 rm -rf "$APPDIR"
 mkdir -p "$OUT"
-WITH_LAUNCHER=1 pkg/stage.sh "$APPDIR/usr" "$CARGO_TARGET_DIR/release"
+pkg/stage.sh "$APPDIR/usr" "$CARGO_TARGET_DIR/release"
 
 SYSTEM="/usr/lib/$(gcc -print-multiarch)"
 for lib in libxkbcommon.so.0 libxkbcommon-x11.so.0 libxcb-xkb.so.1 libXcursor.so.1 libX11-xcb.so.1 libwayland-client.so.0; do

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-names=(Piano Organ Guitar Bass Strings Drums Pad Scat Synth C64)
+names=(Piano Organ Guitar Bass Strings Winds Drums Pad Scat Synth C64)
 packages=()
 for name in "${names[@]}"; do
   packages+=(-p "zestkeys-${name,,}")
@@ -25,4 +25,4 @@ install -m 755 target/release/zestkeys "$HOME/.local/bin/zestkeys.new"
 mv "$HOME/.local/bin/zestkeys.new" "$HOME/.local/bin/zestkeys"
 printf '[Desktop Entry]\nType=Application\nName=ZestKeys\nComment=Every ZestKeys instrument in one window\nExec=%s\nIcon=audio-midi\nCategories=AudioVideo;Audio;Music;\nTerminal=false\n' \
   "$HOME/.local/bin/zestkeys" > "$apps/zestkeys.desktop"
-echo "Installed ${#names[@]} instruments"
+echo "Installed ZestKeys and ${#names[@]} instruments"

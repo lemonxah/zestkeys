@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 use std::{env, fs, io};
 use zestkeys_shell::rack::{self, Lineup, Seat, Suite, seat};
 
-const NAMES: [&str; 10] =
-    ["piano", "organ", "guitar", "bass", "strings", "drums", "pad", "scat", "synth", "c64"];
+const NAMES: [&str; 11] =
+    ["piano", "organ", "guitar", "bass", "strings", "winds", "drums", "pad", "scat", "synth", "c64"];
 
 struct All;
 
@@ -17,6 +17,7 @@ impl Lineup for All {
             seat::<zestkeys_guitar::Guitar>(),
             seat::<zestkeys_bass::Bass>(),
             seat::<zestkeys_strings::Strings>(),
+            seat::<zestkeys_winds::Winds>(),
             seat::<zestkeys_drums::Drums>(),
             seat::<zestkeys_pad::Pad>(),
             seat::<zestkeys_scat::Scat>(),

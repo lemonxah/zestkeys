@@ -1,6 +1,6 @@
 <p align="center"><img src="images/zestkeys.svg" width="96" alt=""></p>
 <h1 align="center">ZestKeys</h1>
-<p align="center">Ten instruments that calculate their sound while you play. No samples.<br>CLAP, VST3 and standalone, for Linux. Written in Rust.</p>
+<p align="center">Eleven instruments that calculate their sound while you play. No samples.<br>CLAP, VST3 and standalone, for Linux. Written in Rust.</p>
 
 ![ZestKeys Piano](images/shots/piano.png)
 
@@ -15,6 +15,7 @@ Every note comes from a model: a felt hammer meeting coupled strings, wind in a 
 | **Guitar** | Steel, nylon and electric, with a real fretting hand, strumming and an amplifier | 20 |
 | **Bass** | Four or five strings, fingers, pick or slap, fretted or fretless | 13 |
 | **Strings** | Violin, viola, cello and double bass, solo or in sections | 11 |
+| **Winds** | Flute, piccolo, clarinets, oboe, bassoon and four saxophones, solo or up to four players | 19 |
 | **Drums** | A full kit on the General MIDI layout | 7 |
 | **Pad** | Six slow layers that keep moving | 56 |
 | **Scat** | A singer who goes *doo* when you play softly and *DAT!* when you don't | 14 |
@@ -23,12 +24,16 @@ Every note comes from a model: a felt hammer meeting coupled strings, wind in a 
 
 Each one has its own plugin, its own program and its own menu entry. Install one or all of them.
 
+**ZestKeys** itself is all of them in one window. Press **Instruments** and pick another: the sound and the controls change in place, and your keyboard stays connected. It opens on the instrument you played last.
+
+![Choosing an instrument](images/shots/suite.png)
+
 <table>
 <tr><td><img src="images/shots/organ.png" alt="Organ"></td><td><img src="images/shots/guitar.png" alt="Guitar"></td></tr>
 <tr><td><img src="images/shots/bass.png" alt="Bass"></td><td><img src="images/shots/strings.png" alt="Strings"></td></tr>
 <tr><td><img src="images/shots/drums.png" alt="Drums"></td><td><img src="images/shots/pad.png" alt="Pad"></td></tr>
 <tr><td><img src="images/shots/scat.png" alt="Scat"></td><td><img src="images/shots/synth.png" alt="Synth"></td></tr>
-<tr><td colspan="2" align="center"><img src="images/shots/c64.png" width="50%" alt="C64"></td></tr>
+<tr><td><img src="images/shots/c64.png" alt="C64"></td><td><img src="images/shots/winds.png" alt="Winds"></td></tr>
 </table>
 
 ## Stage view
@@ -61,7 +66,7 @@ Packages are built for each release and attached to the [releases page](https://
 | Nix | `nix profile install github:lemonxah/zestkeys` |
 | Anything else | The AppImage: one file with every instrument |
 
-The AppImage opens a small window to choose an instrument. `./zestkeys-*.AppImage piano` goes straight to one, and `--install` copies the plugins to `~/.clap` and `~/.vst3` for your DAW.
+The AppImage opens ZestKeys with every instrument in one window. `./zestkeys-*.AppImage piano` starts on one of them, and `--install` copies the plugins to `~/.clap` and `~/.vst3` for your DAW.
 
 ## Presets
 
@@ -73,7 +78,7 @@ They are small text files in `~/.config/zestkeys/presets`, so you can copy or sh
 
 The standalone programs find every hardware MIDI input and your main output on their own. They are JACK clients, so with PipeWire they appear in any patchbay: qpwgraph, Helvum, ZestBay.
 
-If your patchbay only allows links it already knows, it may remove the automatic connection straight away. Connect your keyboard to the instrument there once, and it will be remembered.
+If your patchbay only allows links it already knows, it may remove the automatic connection straight away. Connect your keyboard to the instrument there once, and it will be remembered. While ZestBay is running, ZestKeys leaves all MIDI connections to it.
 
 Set `ZESTKEYS_NO_CONNECT=1` to start with nothing connected.
 
@@ -97,6 +102,12 @@ The guitar works out where a hand would be. Two notes cannot sound on one string
 
 In the two chord modes, the keys below low E play the right hand: **C** down, **D** up, **E** muted, **F** palm muted, **G** low strings, **A** high strings, **B** stop.
 
+## Playing the winds
+
+Key speed sets how hard you blow. The mod wheel and aftertouch add vibrato, the expression pedal shapes the breath, and a breath controller works too. With **Legato** on it plays one line, and overlapping notes change without a new tongue stroke. **Scoop** slides up into each note, and **Growl** is the player humming into the horn.
+
+The flute is a jet of air swinging across the edge of the mouth hole. The clarinets are a reed on a cylinder, which is why they sound hollow. The oboe, bassoon and saxophones are a reed on a cone. All of them really oscillate, so they start, squeeze and breathe like the real thing. A small tuning loop listens to each note and keeps it in tune, as a player does.
+
 ## How the piano works
 
 - **Hammers** are nonlinear felt springs, solved several times per sample while they touch the string. Harder blows compress the felt, so they sound brighter as well as louder.
@@ -106,6 +117,7 @@ In the two chord modes, the keys below low E play the right hand: **C** down, **
 - **The duplex scale** adds the short, undamped lengths of string behind the bridge.
 - **The soundboard** has 512 modes. They decide how fast each partial fades and what each microphone hears.
 - **The case**, meaning the rim, keybed and action, answers every blow with a short wooden knock made of 56 damped modes. It varies a little each time, so repeated notes do not sound like copies. The pedal has its own soft felt sound, with a **Pedal noise** knob.
+- **Brightness** makes the treble more or less present, and changes how the felt answers soft playing.
 - **Low strings** also stretch as they swing. That pulls on the bridge at frequencies between the normal partials, which is the growl of a bass note played hard.
 
 The piano was adjusted against measurements of two Steinways: a model B from the freely available [University of Iowa recordings](https://theremin.music.uiowa.edu/MISpiano.html), and the public domain [Splendid Grand Piano](https://github.com/sfzinstruments/SplendidGrandPiano). Only numbers such as decay times and partial levels were used. No recording is included in or played by the plugin.
@@ -133,7 +145,7 @@ pkg/rpm/build-rpm.sh
 | `crates/engine` | The sound models. No plugin or interface code |
 | `crates/shell` | Everything the instruments share: plugin wrapper, interface, stage view, standalone |
 | `crates/piano`, `organ`, … | One small crate per instrument: its parameters, presets and layout |
-| `crates/suite` | The window the AppImage opens |
+| `crates/suite` | ZestKeys, every instrument in one window. The AppImage opens this |
 
 ## Licence
 

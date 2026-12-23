@@ -33,7 +33,7 @@ Recommends:     pipewire-jack-audio-connection-kit-libs
 Recommends:     xdg-desktop-portal
 
 %description
-Piano, organ, guitar, bass, strings, drums, pad, scat singer, synthesizer and SID chip as CLAP
+Piano, organ, guitar, bass, strings, winds, drums, pad, scat singer, synthesizer and SID chip as CLAP
 and VST3 plugins and as standalone programs. Every sound is computed while
 you play. No samples are used.
 
@@ -50,9 +50,9 @@ pkg/stage.sh %{buildroot}%{_prefix} %{cargo_target}/release
 
 %files
 %license LICENSE
-%{_bindir}/zestkeys-*
+%{_bindir}/zestkeys*
 %{_prefix}/lib/clap/ZestKeys*
 %{_prefix}/lib/vst3/ZestKeys*
-%{_datadir}/applications/zestkeys-*.desktop
+%{_datadir}/applications/zestkeys*.desktop
 %{_datadir}/icons/hicolor/scalable/apps/zestkeys.svg
 %{_datadir}/icons/hicolor/256x256/apps/zestkeys.png

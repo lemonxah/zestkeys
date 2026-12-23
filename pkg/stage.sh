@@ -13,10 +13,8 @@ entry() {
         "$2" "$3" "$1" > "$DEST/share/applications/$1.desktop"
 }
 
-if [ "${WITH_LAUNCHER:-}" = 1 ]; then
-    install -Dm755 "$BUILD/zestkeys" "$DEST/bin/zestkeys"
-    entry zestkeys "ZestKeys" "Modelled instruments: open any of them from one window"
-fi
+install -Dm755 "$BUILD/zestkeys" "$DEST/bin/zestkeys"
+entry zestkeys "ZestKeys" "Every ZestKeys instrument in one window"
 
 for pair in \
     "Piano:Physically modelled concert grand piano" \
@@ -24,6 +22,7 @@ for pair in \
     "Guitar:Steel, nylon and electric guitar" \
     "Bass:Electric bass guitar, fretted and fretless" \
     "Strings:Bowed and plucked strings, solo or section" \
+    "Winds:Flutes, clarinets, saxophones, oboe and bassoon" \
     "Drums:Modelled drum kit" \
     "Pad:Layered evolving pads" \
     "Scat:Scat singer that follows how hard you play" \

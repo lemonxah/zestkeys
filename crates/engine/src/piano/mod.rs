@@ -24,7 +24,7 @@ const TREAD: f32 = 1.8;
 const LANDING: f32 = 0.5;
 const SYMPATHY: f32 = 1.2;
 const REAR: f32 = 4.0;
-const SHINE: f32 = 7.0;
+const SHINE: f32 = 12.0;
 const GROWL: f32 = 0.1;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -72,7 +72,7 @@ impl Default for Settings {
         Self {
             gain: 1.0,
             hardness: 0.0,
-            brightness: 0.4,
+            brightness: 0.5,
             dynamics: 0.5,
             strike: 1.0,
             detune: 1.0,
@@ -322,7 +322,7 @@ impl Engine {
         let hardness = 8.0f32.powf(cfg.hardness);
         let lively = 1.0 - cfg.brightness;
         let shine = 10.0f32.powf(cfg.brightness * SHINE / 20.0) - 1.0;
-        let split = 1.0 - (-std::f32::consts::TAU * 2600.0 * dt).exp();
+        let split = 1.0 - (-std::f32::consts::TAU * 1300.0 * dt).exp();
 
         self.rustle = (self.rustle + (lift - self.lifted).max((self.lifted - lift) * LANDING)).min(1.0);
         self.lifted = lift;

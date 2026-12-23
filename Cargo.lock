@@ -4219,6 +4219,7 @@ dependencies = [
  "zestkeys-shell",
  "zestkeys-strings",
  "zestkeys-synth",
+ "zestkeys-winds",
 ]
 
 [[package]]
@@ -4321,6 +4322,15 @@ dependencies = [
 
 [[package]]
 name = "zestkeys-synth"
+version = "0.1.0"
+dependencies = [
+ "nice-plug",
+ "zestkeys-engine",
+ "zestkeys-shell",
+]
+
+[[package]]
+name = "zestkeys-winds"
 version = "0.1.0"
 dependencies = [
  "nice-plug",

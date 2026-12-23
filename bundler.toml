@@ -13,6 +13,9 @@ name = "ZestKeys Bass"
 [zestkeys-strings]
 name = "ZestKeys Strings"
 
+[zestkeys-winds]
+name = "ZestKeys Winds"
+
 [zestkeys-drums]
 name = "ZestKeys Drums"
 

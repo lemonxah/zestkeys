@@ -14,6 +14,7 @@ pub mod scat;
 pub mod sid;
 pub mod synth;
 pub mod tonewheel;
+pub mod winds;
 
 pub(crate) fn limit(x: f32) -> f32 {
     const KNEE: f32 = 0.8;

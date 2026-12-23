@@ -28,6 +28,7 @@ pub enum Scene {
     Pads { names: &'static [&'static str] },
     Scope,
     Screen,
+    Holes,
 }
 
 pub const TRACE: usize = 256;
