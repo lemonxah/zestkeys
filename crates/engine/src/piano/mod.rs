@@ -200,7 +200,8 @@ impl Engine {
         let touch = 1.0 + 0.015 * self.noise.bipolar() as f32;
         let speed = 5.5 * range.powf(velocity.min(1.0) - 1.0) * touch;
         self.voices[k].strike(speed, self.soft);
-        self.thump = (self.thump + 0.16 * velocity * velocity).min(0.6);
+        let weight = 0.35 + 0.65 * (k as f32 / 20.0).min(1.0);
+        self.thump = (self.thump + 0.16 * weight * velocity * velocity).min(0.6);
     }
 
     pub fn note_off(&mut self, key: u8) {
