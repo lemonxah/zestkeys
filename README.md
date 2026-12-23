@@ -62,7 +62,7 @@ Press **Stage view**, then move the mouse to see its buttons.
 
 ## Install
 
-Packages are built for each release and attached to the [releases page](https://github.com/lemonxah/zestkeys/releases).
+Packages are built for each release and attached to the [releases page](https://github.com/lemonxah/zestkeys/releases). ZestKeys is in alpha: it works, but sounds, presets and settings can still change between versions.
 
 | System | How |
 | --- | --- |
@@ -153,6 +153,16 @@ pkg/rpm/build-rpm.sh
 | `crates/shell` | Everything the instruments share: plugin wrapper, interface, stage view, standalone |
 | `crates/piano`, `organ`, … | One small crate per instrument: its parameters, presets and layout |
 | `crates/suite` | ZestKeys, every instrument in one window. The AppImage opens this |
+
+### Releasing
+
+```sh
+just release --alpha
+just release --beta
+just release --stable
+```
+
+Each one picks the next version, runs the tests, then tags and pushes. GitHub builds the packages and publishes them, marking alphas and betas as pre-releases. Add a version such as `0.2.0` to start a new one, or `--dry-run` to only see which version comes next. Text in `pkg/notes/v<version>.md` becomes the release notes.
 
 ## Licence
 

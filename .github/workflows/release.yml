@@ -55,8 +55,15 @@ jobs:
         run: |
           version=$(grep '^version' Cargo.toml | head -1 | sed 's/.*"\(.*\)".*/\1/')
           [ "$TAG" = "v$version" ] || { echo "::error::the tag is $TAG but Cargo.toml says $version"; exit 1; }
+          kind=()
+          [[ "$version" == *-* ]] && kind=(--prerelease)
+          notes=(--generate-notes)
+          [ -f "pkg/notes/$TAG.md" ] && notes=(--notes-file "$PWD/pkg/notes/$TAG.md")
           cd dist
+          for file in *~*; do
+            [ -e "$file" ] && mv -- "$file" "${file//\~/-}"
+          done
           sha256sum -- * > SHA256SUMS
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
-            || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes
+            || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "ZestKeys $version" "${kind[@]}" "${notes[@]}"
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber -- *

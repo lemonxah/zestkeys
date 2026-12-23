@@ -6,6 +6,7 @@ VERSION="${1:?usage: pkg/set-version.sh VERSION}"
 cd "$(dirname "$0")/.."
 sed -i "0,/^version = \".*\"/s//version = \"$VERSION\"/" Cargo.toml
 cargo update --workspace
+sed -i "s/^_tag=.*/_tag=v$VERSION/" pkg/arch/zestkeys/PKGBUILD
 sed -i "s/^pkgver=.*/pkgver=${VERSION/-/}/" pkg/arch/zestkeys/PKGBUILD
 sed -i "s/^Version:.*/Version:        ${VERSION/-/\~}/" pkg/rpm/zestkeys.spec
 echo "Version is now $VERSION"

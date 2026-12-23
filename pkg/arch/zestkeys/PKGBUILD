@@ -1,5 +1,6 @@
 pkgname=zestkeys
-pkgver=0.1.0
+pkgver=0.1.0alpha
+_tag=v0.1.0-alpha
 pkgrel=1
 pkgdesc="Physically modelled piano, organ, guitar, bass, strings, winds, drums, pad, scat singer, synth and SID instruments (CLAP, VST3, standalone)"
 arch=('x86_64')
@@ -29,24 +30,24 @@ optdepends=(
   'vst3-host: host for the VST3 plugins'
 )
 makedepends=('cargo' 'pkgconf')
-source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/$_tag.tar.gz")
 sha256sums=('SKIP')
 
 prepare() {
-  cd "$pkgname-$pkgver"
+  cd "$pkgname-${_tag#v}"
   export RUSTUP_TOOLCHAIN=stable
   cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
 }
 
 build() {
-  cd "$pkgname-$pkgver"
+  cd "$pkgname-${_tag#v}"
   export RUSTUP_TOOLCHAIN=stable
   export CARGO_TARGET_DIR=target
   cargo build --workspace --frozen --release
 }
 
 package() {
-  cd "$pkgname-$pkgver"
+  cd "$pkgname-${_tag#v}"
   pkg/stage.sh "$pkgdir/usr" target/release
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }
