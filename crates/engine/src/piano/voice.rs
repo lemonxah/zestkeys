@@ -13,6 +13,8 @@ const FIRST_DUPLEX: usize = 51;
 const CONTACT_RATE: f32 = 384_000.0;
 const LAST_DAMPED_KEY: usize = 89;
 const UNEVEN: [(f64, f64); 4] = [(41.0, 0.45), (50.0, 0.25), (62.0, 0.22), (78.0, 0.6)];
+const AIR: f64 = 0.15;
+const LIVELY: f32 = 1.0;
 const GIVE: f64 = 0.38;
 const ALONG: usize = 5;
 const PULL: [(f64, f64); 4] = [(21.0, 1.0), (40.0, 0.8), (52.0, 0.4), (66.0, 0.0)];
@@ -358,7 +360,7 @@ impl Voice {
                 break;
             }
             let omega = TAU * freq;
-            let loss = tone::at(&tone::LOSS, m, freq).exp() / sustain;
+            let loss = tone::at(&tone::LOSS, m, freq).exp().max(0.15 + AIR * (freq / 1000.0).powi(2)) / sustain;
             let give = board.give((m - 21.0) / 87.0, freq);
             let lively = give.0.clamp(0.45, 2.2).powf(GIVE);
             let mobility = tone::at(&tone::BRIDGE, m, freq).exp() * lively / sustain;
@@ -607,7 +609,7 @@ impl Voice {
     fn contact(&mut self, hardness: f32) -> f32 {
         let c = self.chunks;
         let bank = self.hammer.soft as usize;
-        let k = self.felt_k * hardness * if self.hammer.soft { 0.55 } else { 1.0 };
+        let k = self.felt_k * hardness * (self.hammer.speed / 2.1).powf(LIVELY) * if self.hammer.soft { 0.55 } else { 1.0 };
         let mut mean = 0.0;
         for _ in 0..self.substeps {
             let h = &mut self.hammer;

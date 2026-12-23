@@ -20,6 +20,8 @@ const CEILING: f32 = 0.78;
 const THUMP: f32 = 2.0;
 const STRUCTURE: f32 = 0.5;
 const RUSTLE: f32 = 1.0;
+const SYMPATHY: f32 = 1.2;
+const REAR: f32 = 4.0;
 const GROWL: f32 = 0.1;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -130,6 +132,7 @@ impl Engine {
         let mut room = Room::new(sample_rate, 0.0231, 0.0611);
         room.set_decay(0.5 + 2.2 * settings.room);
         room.set_warmth(1.6, 16.0);
+        room.set_tone(10_000.0);
         Self {
             sample_rate,
             settings,
@@ -344,7 +347,7 @@ impl Engine {
             buses[2][s] += x * 0.7;
         }
 
-        kernels::couple(&mut self.halos, &bridge[..n], cfg.resonance, cfg.duplex, &mut buses);
+        kernels::couple(&mut self.halos, &bridge[..n], cfg.resonance * SYMPATHY, cfg.duplex * REAR, &mut buses);
 
         let mut bl = [0.0f32; BLOCK];
         let mut br = [0.0f32; BLOCK];
