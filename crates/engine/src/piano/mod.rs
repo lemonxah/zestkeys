@@ -1,5 +1,6 @@
 mod board;
 mod calibration;
+mod case;
 mod tone;
 mod voice;
 
@@ -103,6 +104,7 @@ pub struct Engine {
     halos: Vec<Halo>,
     lifted: f32,
     rustle: f32,
+    case: case::Case,
     room: Room<8>,
     direct: [[f32; 2]; 2],
     thump: f32,
@@ -138,6 +140,7 @@ impl Engine {
             halos,
             lifted: 0.0,
             rustle: 0.0,
+            case: case::Case::new(sample_rate),
             room,
             direct: [[0.0; 2]; 2],
             thump: 0.0,
@@ -158,6 +161,7 @@ impl Engine {
         self.rustle = 0.0;
         self.lifted = 0.0;
         self.room.reset();
+        self.case.reset();
         self.held = [false; KEYS];
         self.latched = [false; KEYS];
         self.pedal = 0.0;
@@ -200,6 +204,7 @@ impl Engine {
         let touch = 1.0 + 0.015 * self.noise.bipolar() as f32;
         let speed = 5.5 * range.powf(velocity.min(1.0) - 1.0) * touch;
         self.voices[k].strike(speed, self.soft);
+        self.case.strike(k as f32 / (KEYS - 1) as f32, (speed / 5.5).powf(1.1));
         let weight = 0.35 + 0.65 * (k as f32 / 20.0).min(1.0);
         self.thump = (self.thump + 0.16 * weight * velocity * velocity).min(0.6);
     }
@@ -338,6 +343,8 @@ impl Engine {
         let mut bl = [0.0f32; BLOCK];
         let mut br = [0.0f32; BLOCK];
         self.board.render(&buses, &mut bl[..n], &mut br[..n]);
+
+        self.case.render(cfg.noise, &mut bl[..n], &mut br[..n]);
 
         const PAN: [f32; BUSES] = [0.68, 0.58, 0.44, 0.34];
         let high = 1.0 - (-std::f32::consts::TAU * 350.0 * dt).exp();

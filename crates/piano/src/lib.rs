@@ -111,7 +111,7 @@ impl Instrument for Piano {
             name: "Close and Intimate",
             values: &[
                 ("mic_height", 0.35), ("mic_spacing", 0.9), ("room", 0.1), ("hardness", -0.3),
-                ("noise", 1.6), ("body", 0.62),
+                ("noise", 1.3), ("body", 0.62),
             ],
         },
         Preset {
@@ -124,7 +124,7 @@ impl Instrument for Piano {
         Preset {
             name: "Felt",
             values: &[
-                ("hardness", -1.0), ("mic_height", 0.25), ("noise", 2.4), ("room", 0.2),
+                ("hardness", -1.0), ("mic_height", 0.25), ("noise", 1.7), ("room", 0.2),
                 ("sustain", 0.8), ("gain", 0.5), ("dynamics", 0.35),
             ],
         },
@@ -136,7 +136,7 @@ impl Instrument for Piano {
             name: "Old Upright",
             values: &[
                 ("size", 0.1), ("detune", 3.0), ("sustain", 0.6), ("body", 0.8), ("room", 0.15),
-                ("noise", 1.8), ("width", 0.6),
+                ("noise", 1.4), ("width", 0.6),
             ],
         },
         Preset {
