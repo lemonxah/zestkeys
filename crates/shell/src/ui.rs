@@ -113,6 +113,35 @@ fn blend(a: Color, b: Color, t: f32) -> Color {
     Color::from_rgb(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t)
 }
 
+fn scene_height(layout: &Layout) -> f32 {
+    let tall = matches!(layout.scene, Scene::Screen | Scene::Frets { .. });
+    if layout.pages.len() > 1 && !tall { SCENE_SHORT } else { SCENE_TALL }
+}
+
+pub fn spill(layout: &Layout) -> Vec<String> {
+    let tabs = if layout.pages.len() > 1 { 38.0 } else { 0.0 };
+    let top = HEADER + scene_height(layout) + 16.0 + tabs;
+    let mut faults = Vec::new();
+    for page in &layout.pages {
+        let (mut x, mut y, mut tall) = (MARGIN, top, 0.0f32);
+        for section in &page.sections {
+            let rows = section.controls.len().div_ceil(section.columns);
+            let width = section.columns as f32 * CELL.width + 20.0;
+            if x + width > MARGIN + SPAN + 1.0 {
+                x = MARGIN;
+                y += tall + 12.0;
+                tall = 0.0;
+            }
+            x += width + 12.0;
+            tall = tall.max(rows as f32 * CELL.height + 34.0);
+            if y + tall > KEYS.y + 1.0 || width > SPAN + 1.0 {
+                faults.push(format!("{} / {} does not fit", page.title, section.title));
+            }
+        }
+    }
+    faults
+}
+
 impl Gui {
     fn remember(&self) {
         let stage = &self.state.stage;
@@ -120,9 +149,8 @@ impl Gui {
     }
 
     fn scene(&self) -> Rectangle {
-        let tall = self.state.layout.scene == Scene::Screen;
-        let height = if self.state.layout.pages.len() > 1 && !tall { SCENE_SHORT } else { SCENE_TALL };
-        Rectangle { x: 0.0, y: HEADER, width: WIDTH, height }
+        let layout = &self.state.layout;
+        Rectangle { x: 0.0, y: HEADER, width: WIDTH, height: scene_height(layout) }
     }
 
     fn panel(&self) -> f32 {

@@ -53,6 +53,8 @@ pub fn audit<I: Instrument>(note: &[u8], chord: &[u8], seconds: f32) {
             }
         }
     }
+    let spill = crate::ui::spill(&I::layout());
+    assert!(spill.is_empty(), "{}: {spill:#?}", I::NAME);
     let mut names = HashSet::new();
     let mut faults = Vec::new();
     for preset in I::PRESETS {

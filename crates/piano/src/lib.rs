@@ -170,7 +170,7 @@ impl Instrument for Piano {
                     },
                     Section {
                         title: "Strings",
-                        columns: 5,
+                        columns: 6,
                         controls: vec![
                             Knob("sustain", "Decay"),
                             Knob("detune", "Unison detune"),

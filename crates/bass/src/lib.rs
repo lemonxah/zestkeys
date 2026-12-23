@@ -319,18 +319,18 @@ impl Instrument for Bass {
                 sections: vec![
                     Section {
                         title: "Bass",
-                        columns: 1,
+                        columns: 5,
                         controls: vec![
                             Choice("hand", "Technique"),
                             Switch("five", "Five strings"),
                             Switch("fretless", "Fretless"),
-                            Switch("legato", "Hammer-ons and slides"),
+                            Switch("legato", "Legato"),
                             Switch("fretting", "Real fretboard"),
                         ],
                     },
                     Section {
                         title: "Playing",
-                        columns: 4,
+                        columns: 8,
                         controls: vec![
                             Knob("position", "Pluck position"),
                             Knob("attack", "Attack"),
@@ -372,9 +372,8 @@ impl Instrument for Bass {
                     },
                     Section {
                         title: "Output",
-                        columns: 3,
+                        columns: 2,
                         controls: vec![
-                            Knob("width", "Width"),
                             Knob("room", "Room"),
                             Knob("gain", "Volume"),
                         ],

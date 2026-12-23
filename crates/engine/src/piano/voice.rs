@@ -11,7 +11,7 @@ const SYMPATHETIC_PARTIALS: usize = 24;
 const FIRST_DUPLEX: usize = 51;
 const CONTACT_RATE: f32 = 384_000.0;
 const LAST_DAMPED_KEY: usize = 89;
-const GIVE: f64 = 0.8;
+const GIVE: f64 = 0.6;
 const SILENCE: f32 = 1.0e-11;
 
 pub fn stiffness(midi: f64, size: f64) -> f64 {
@@ -331,7 +331,7 @@ impl Voice {
             let omega = TAU * freq;
             let loss = tone::at(&tone::LOSS, m, freq).exp() / sustain;
             let give = board.give((m - 21.0) / 87.0, freq);
-            let lively = give.0.clamp(0.25, 4.0).powf(GIVE);
+            let lively = give.0.clamp(0.35, 2.6).powf(GIVE);
             let mobility = tone::at(&tone::BRIDGE, m, freq).exp() * lively / sustain;
             let detune: [f64; 3] =
                 std::array::from_fn(|i| omega * cents * spread[i] * 2.0f64.ln() / 1200.0);

@@ -492,21 +492,22 @@ impl Instrument for Guitar {
             scene: Scene::Frets { open: &OPEN },
             range: (FIRST_KEY, LAST_KEY),
             manuals: &[],
-            pages: vec![Page {
-                title: "Guitar",
+            pages: vec![
+                Page {
+                title: "Playing",
                 sections: vec![
                     Section {
                         title: "Guitar",
-                        columns: 1,
+                        columns: 3,
                         controls: vec![
                             Choice("model", "Guitar"),
                             Switch("fretting", "Real fretboard"),
-                            Switch("voicing", "Guitar chord shapes"),
+                            Switch("voicing", "Chord shapes"),
                         ],
                     },
                     Section {
                         title: "Mode",
-                        columns: 1,
+                        columns: 3,
                         controls: vec![
                             Choice("mode", "Playing"),
                             Choice("stroke", "Direction"),
@@ -515,7 +516,7 @@ impl Instrument for Guitar {
                     },
                     Section {
                         title: "Hands",
-                        columns: 3,
+                        columns: 6,
                         controls: vec![
                             Knob("strum", "Strum time"),
                             Knob("tempo", "Tempo"),
@@ -546,6 +547,25 @@ impl Instrument for Guitar {
                         ],
                     },
                     Section {
+                        title: "Space",
+                        columns: 3,
+                        controls: vec![
+                            Knob("distance", "Mic distance"),
+                            Knob("width", "Width"),
+                            Knob("room", "Room"),
+                        ],
+                    },
+                    Section {
+                        title: "Output",
+                        columns: 1,
+                        controls: vec![Knob("gain", "Volume")],
+                    },
+                ],
+            },
+            Page {
+                title: "Pickups and amplifier",
+                sections: vec![
+                    Section {
                         title: "Electric",
                         columns: 3,
                         controls: vec![
@@ -563,20 +583,6 @@ impl Instrument for Guitar {
                             Knob("treble", "Treble"),
                             Knob("cabinet", "Cabinet"),
                         ],
-                    },
-                    Section {
-                        title: "Space",
-                        columns: 3,
-                        controls: vec![
-                            Knob("distance", "Mic distance"),
-                            Knob("width", "Width"),
-                            Knob("room", "Room"),
-                        ],
-                    },
-                    Section {
-                        title: "Output",
-                        columns: 1,
-                        controls: vec![Knob("gain", "Volume")],
                     },
                 ],
             }],

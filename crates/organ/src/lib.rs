@@ -1041,7 +1041,6 @@ impl Instrument for Organ {
                             title: "Playing",
                             columns: 2,
                             controls: vec![
-                                Choice("family", "Organ"),
                                 Choice("keyboard", "Keyboard"),
                                 Knob("expression", "Swell box"),
                             ],

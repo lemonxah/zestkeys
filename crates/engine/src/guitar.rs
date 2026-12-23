@@ -1056,7 +1056,8 @@ impl Engine {
 
     pub fn string(&self, i: usize) -> f32 {
         let s = &self.strands[i];
-        let glow = (s.now.energy.sqrt() * 1.6).clamp(0.0, 0.98);
+        let least = if s.held && s.now.chunks > 0 { 0.4 } else { 0.0 };
+        let glow = (s.now.energy.sqrt() * 4.0).clamp(least, 0.98);
         s.fret as f32 + glow
     }
 
