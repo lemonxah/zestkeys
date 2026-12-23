@@ -14,3 +14,7 @@ install:
 [doc("Release a version: just release [--alpha | --beta] [VERSION] [--dry-run]")]
 release *args:
     @pkg/release.sh {{ args }}
+
+[doc("Upload the released version to the Ubuntu PPA: just ppa [--rev N] [--no-upload] [--dry-run]")]
+ppa *args:
+    @pkg/deb/release-ppa.sh {{ args }}

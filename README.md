@@ -62,7 +62,7 @@ Press **Stage view**, then move the mouse to see its buttons.
 
 ## Install
 
-Packages are built for each release and attached to the [releases page](https://github.com/lemonxah/zestkeys/releases). ZestKeys is in alpha: it works, but sounds, presets and settings can still change between versions.
+Packages are built for each release and attached to the [releases page](https://github.com/lemonxah/zestkeys/releases). ZestKeys is young: sounds, presets and settings can still change between versions.
 
 | System | How |
 | --- | --- |
@@ -163,6 +163,8 @@ just release
 ```
 
 Each one picks the next version, tags it and pushes. GitHub Actions then runs the tests, builds the packages and publishes them on the releases page, with alphas and betas marked as pre-releases. If a test or a package fails, nothing is published. Add a version such as `0.2.0` to start a new one, or `--dry-run` to only see which version comes next. Text in `pkg/notes/v<version>.md` becomes the release notes.
+
+Once the release is out, `just ppa` signs the source package and uploads it to the [Ubuntu PPA](https://launchpad.net/~lemonxah/+archive/ubuntu/tools), where Launchpad builds it for Ubuntu 24.04 and 26.04. Use `just ppa --rev 2` to upload the same version again. `pkg/deb/test-source-build.sh ubuntu:24.04` tries that build on your own computer first.
 
 ## Licence
 

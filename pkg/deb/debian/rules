@@ -1,0 +1,38 @@
+#!/usr/bin/make -f
+
+export DH_VERBOSE = 1
+export CARGO_HOME = $(CURDIR)/debian/cargo-home
+export CARGO_TARGET_DIR = $(CURDIR)/target
+
+RUST_BIN := $(lastword $(sort $(wildcard /usr/lib/rust-1.*/bin)))
+ifneq ($(RUST_BIN),)
+export PATH := $(RUST_BIN):$(PATH)
+endif
+
+%:
+	dh $@
+
+override_dh_auto_configure:
+	@test -d vendor || { echo "vendor/ is missing. Make the source tarball with pkg/deb/make-orig.sh." >&2; exit 1; }
+	mkdir -p $(CARGO_HOME)
+	printf '%s\n' \
+	  '[source.crates-io]' 'replace-with = "vendored-sources"' \
+	  '[source.vendored-sources]' 'directory = "$(CURDIR)/vendor"' \
+	  > $(CARGO_HOME)/config.toml
+
+override_dh_auto_build:
+	cargo --version
+	cargo build --workspace --release --offline --locked
+
+override_dh_auto_test:
+
+override_dh_auto_install:
+	pkg/stage.sh $(CURDIR)/debian/zestkeys/usr $(CARGO_TARGET_DIR)/release
+
+override_dh_dwz:
+
+override_dh_auto_clean:
+	rm -rf $(CARGO_HOME) target
+
+override_dh_clean:
+	dh_clean -Xvendor/

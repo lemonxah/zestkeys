@@ -1,0 +1,41 @@
+Source: zestkeys
+Section: sound
+Priority: optional
+Maintainer: lemonxah <lemonxah@users.noreply.github.com>
+Build-Depends:
+ debhelper-compat (= 13),
+ rustc (>= 1.92) | rustc-1.97,
+ cargo (>= 1.92) | cargo-1.97,
+ build-essential,
+ pkgconf | pkg-config,
+ libasound2-dev,
+ libjack-jackd2-dev,
+ libwayland-dev,
+ libdbus-1-dev,
+ libxkbcommon-dev,
+Standards-Version: 4.7.0
+Homepage: https://github.com/lemonxah/zestkeys
+Rules-Requires-Root: no
+
+Package: zestkeys
+Architecture: amd64
+Depends:
+ ${shlibs:Depends},
+ ${misc:Depends},
+ libx11-6,
+ libx11-xcb1,
+ libxcb1,
+ libxcursor1,
+ libxkbcommon0,
+ libxkbcommon-x11-0,
+ libegl1,
+ libgl1,
+ libvulkan1,
+ mesa-vulkan-drivers | libgl1-mesa-dri,
+Recommends:
+ pipewire-jack | libjack-jackd2-0,
+ xdg-desktop-portal,
+Description: Physically modelled instruments
+ Piano, organ, guitar, bass, strings, winds, drums, pad, scat singer,
+ synthesizer and SID chip as CLAP and VST3 plugins and as standalone
+ programs. Every sound is computed while you play. No samples are used.
