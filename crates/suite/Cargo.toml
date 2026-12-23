@@ -1,0 +1,23 @@
+[package]
+name = "zestkeys"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+nice-plug = { version = "0.4.2", features = ["standalone"] }
+zestkeys-shell = { path = "../shell" }
+zestkeys-piano = { path = "../piano" }
+zestkeys-organ = { path = "../organ" }
+zestkeys-guitar = { path = "../guitar" }
+zestkeys-bass = { path = "../bass" }
+zestkeys-strings = { path = "../strings" }
+zestkeys-drums = { path = "../drums" }
+zestkeys-pad = { path = "../pad" }
+zestkeys-scat = { path = "../scat" }
+zestkeys-synth = { path = "../synth" }
+zestkeys-c64 = { path = "../c64" }
+
+[lints]
+workspace = true

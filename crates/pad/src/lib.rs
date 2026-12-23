@@ -120,6 +120,7 @@ impl Instrument for Pad {
 
     const NAME: &'static str = "ZestKeys Pad";
     const DESCRIPTION: &'static str = "Evolving layered pad synthesizer";
+    const ABOUT: &'static str = "Slow evolving layers";
     const CLAP_ID: &'static str = "zestkeys.pad";
     const VST3_ID: [u8; 16] = *b"ZestKeysPadSyn01";
     const CONTROLS: &'static [(u8, &'static str)] = &[(7, "gain")];

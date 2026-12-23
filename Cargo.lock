@@ -4207,7 +4207,18 @@ dependencies = [
 name = "zestkeys"
 version = "0.1.0"
 dependencies = [
- "iced_baseview",
+ "nice-plug",
+ "zestkeys-bass",
+ "zestkeys-c64",
+ "zestkeys-drums",
+ "zestkeys-guitar",
+ "zestkeys-organ",
+ "zestkeys-pad",
+ "zestkeys-piano",
+ "zestkeys-scat",
+ "zestkeys-shell",
+ "zestkeys-strings",
+ "zestkeys-synth",
 ]
 
 [[package]]

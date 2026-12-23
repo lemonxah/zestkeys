@@ -1,8 +1,14 @@
 use jack::{Client, ClientOptions, PortFlags};
 use nice_plug::prelude::*;
+use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+fn zestbay() -> bool {
+    let folder = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
+    folder.is_some_and(|f| UnixStream::connect(f.join("zestbay/control.sock")).is_ok())
+}
 
 fn patch(name: &str) -> Option<()> {
     let (client, _) = Client::new("zestkeys_patcher", ClientOptions::NO_START_SERVER).ok()?;
@@ -23,6 +29,9 @@ fn patch(name: &str) -> Option<()> {
         for (from, to) in outputs.iter().zip(speakers.iter().take(2)) {
             let _ = client.connect_ports_by_name(from, to);
         }
+    }
+    if zestbay() {
+        return Some(());
     }
     let inputs = find("midi", PortFlags::IS_INPUT);
     let input = client.port_by_name(inputs.first()?)?;
@@ -65,6 +74,10 @@ fn prefer_pipewire() {
 }
 
 pub fn run<P: Plugin>() {
+    run_with::<P>(std::env::args().collect());
+}
+
+pub fn run_with<P: Plugin>(args: Vec<String>) {
     prefer_pipewire();
     if std::env::var_os("ZESTKEYS_NO_CONNECT").is_none() {
         let name = P::NAME.to_lowercase().replace(' ', "_");
@@ -77,5 +90,5 @@ pub fn run<P: Plugin>() {
             }
         });
     }
-    nice_export_standalone::<P>();
+    nice_export_standalone_with_args::<P, _>(args);
 }

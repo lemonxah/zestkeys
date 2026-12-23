@@ -254,6 +254,7 @@ impl Instrument for Guitar {
 
     const NAME: &'static str = "ZestKeys Guitar";
     const DESCRIPTION: &'static str = "Physically modelled acoustic and electric guitar";
+    const ABOUT: &'static str = "Steel, nylon, electric";
     const CLAP_ID: &'static str = "zestkeys.guitar";
     const VST3_ID: [u8; 16] = *b"ZestKeysGuitar01";
     const CONTROLS: &'static [(u8, &'static str)] = &[(7, "gain")];

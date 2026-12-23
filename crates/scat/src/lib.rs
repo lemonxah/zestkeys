@@ -133,6 +133,7 @@ impl Instrument for Scat {
 
     const NAME: &'static str = "ZestKeys Scat";
     const DESCRIPTION: &'static str = "Modelled scat singer that follows how hard you play";
+    const ABOUT: &'static str = "Doo, bah and DAT!";
     const CLAP_ID: &'static str = "zestkeys.scat";
     const VST3_ID: [u8; 16] = *b"ZestKeysScatVx01";
     const CONTROLS: &'static [(u8, &'static str)] = &[(7, "gain")];

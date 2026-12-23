@@ -1,13 +1,14 @@
 pub mod audit;
 mod backdrop;
 pub mod params;
+pub mod rack;
 mod shelf;
 mod stage;
 mod standalone;
 mod ui;
 
 pub use nice_plug;
-pub use standalone::run;
+pub use standalone::{run, run_with};
 
 use nice_plug::params::internals::ParamPtr;
 use nice_plug::prelude::*;
@@ -82,6 +83,7 @@ pub trait Instrument: Send + Sized + 'static {
 
     const NAME: &'static str;
     const DESCRIPTION: &'static str;
+    const ABOUT: &'static str;
     const CLAP_ID: &'static str;
     const VST3_ID: [u8; 16];
     const PRESETS: &'static [Preset];
@@ -107,7 +109,17 @@ pub trait Instrument: Send + Sized + 'static {
     }
 }
 
-pub struct Shared {
+#[derive(Clone)]
+pub(crate) struct Face {
+    pub map: Vec<(String, ParamPtr, String)>,
+    pub shared: Arc<Shared>,
+    pub layout: Arc<Layout>,
+    pub presets: Arc<PresetValues>,
+    pub names: Vec<&'static str>,
+    pub about: &'static str,
+}
+
+pub(crate) struct Shared {
     glow: [AtomicU8; 128],
     detail: [AtomicU32; DETAILS],
     held: [AtomicU8; 128],
@@ -204,7 +216,7 @@ impl Shared {
     }
 }
 
-struct PresetValues(Vec<Vec<(usize, f32)>>);
+pub(crate) struct PresetValues(Vec<Vec<(usize, f32)>>);
 
 pub struct Shell<I: Instrument> {
     params: Arc<I::Settings>,
@@ -364,76 +376,34 @@ impl<I: Instrument> Shell<I> {
     }
 }
 
-impl<I: Instrument> Plugin for Shell<I> {
-    const NAME: &'static str = I::NAME;
-    const VENDOR: &'static str = "ZestKeys";
-    const URL: &'static str = "";
-    const EMAIL: &'static str = "";
-    const VERSION: &'static str = env!("CARGO_PKG_VERSION");
-    const AUDIO_IO_LAYOUTS: &'static [AudioIOLayout] = &[AudioIOLayout {
-        main_input_channels: None,
-        main_output_channels: NonZeroU32::new(2),
-        ..AudioIOLayout::const_default()
-    }];
-    const MIDI_INPUT: MidiConfig = MidiConfig::MidiCCs;
-    const SAMPLE_ACCURATE_AUTOMATION: bool = false;
-
-    type Editor = IcedEditor;
-    type SysExMessage = ();
-    type BackgroundTask = ();
-
-    fn params(&self) -> Arc<dyn Params> {
-        self.params.clone()
-    }
-
-    fn editor(&mut self, _executor: AsyncExecutor<Self>) -> Option<Self::Editor> {
-        let params = self.params.clone();
-        let state = ui::EditorState {
-            _keep: params.clone(),
+impl<I: Instrument> rack::Slot for Shell<I> {
+    fn face(&self) -> Face {
+        Face {
             map: self.map.clone(),
             shared: self.shared.clone(),
             layout: Arc::new(I::layout()),
             presets: self.presets.clone(),
             names: I::PRESETS.iter().map(|p| p.name).collect(),
-            page: 0,
-            own: None,
-            stage: stage::Stage::new(I::layout().scene == Scene::Screen),
-            picker: backdrop::Picker::default(),
-            on_stage: false,
-            seen: self.shared.written.load(Relaxed),
-        };
-        create_iced_editor(
-            self.editor.clone(),
-            state,
-            self.notifier.clone(),
-            IcedNiceSettings::new()
-                .with_tile(I::NAME)
-                .with_resize_hint(ui::RESIZE)
-                .with_poll_interval(std::time::Duration::from_millis(16)),
-            |state, ctx| {
-                Ok(application(state, ctx, ui::Gui::new, ui::Gui::update, ui::Gui::view)
-                    .theme(ui::Gui::theme)
-                    .style(ui::Gui::style)
-                    .scale_factor(ui::Gui::scale_factor)
-                    .subscription(ui::Gui::subscription)
-                    .run())
-            },
-        )
+            about: I::ABOUT,
+        }
     }
 
-    fn activate(
-        &mut self,
-        _layout: &AudioIOLayout,
-        config: &BufferConfig,
-        _context: &mut impl ActivateContext<Self>,
-    ) -> bool {
-        self.sample_rate = config.sample_rate;
-        self.engine = Some(I::create(config.sample_rate, &self.params));
+    fn params(&self) -> Arc<dyn Params> {
+        self.params.clone()
+    }
+
+    fn adopt(&mut self, editor: Arc<IcedEditorState>, notifier: PollSubNotifier) {
+        self.editor = editor;
+        self.notifier = notifier;
+    }
+
+    fn start(&mut self, sample_rate: f32) {
+        self.sample_rate = sample_rate;
+        self.engine = Some(I::create(sample_rate, &self.params));
         self.touched = [0; 128];
-        true
     }
 
-    fn reset(&mut self) {
+    fn clear(&mut self) {
         if let Some(engine) = &mut self.engine {
             engine.reset();
         }
@@ -442,19 +412,40 @@ impl<I: Instrument> Plugin for Shell<I> {
         self.peak = [0.0; 2];
     }
 
-    fn process(
-        &mut self,
-        buffer: &mut Buffer,
-        _aux: &mut AuxiliaryBuffers,
-        context: &mut impl ProcessContext<Self>,
-    ) -> ProcessStatus {
+    fn calm(&mut self) {
+        if let Some(engine) = &mut self.engine {
+            engine.control(0, 64, 0.0);
+            for channel in 0..16 {
+                for key in 0..128u8 {
+                    engine.note_off(channel, key);
+                }
+            }
+        }
+        self.shared.release_all();
+        self.touched = [0; 128];
+        self.peak = [0.0; 2];
+    }
+
+    fn pedal(&mut self, value: f32) {
+        if let Some(engine) = &mut self.engine {
+            engine.control(0, 64, value);
+        }
+    }
+
+    fn ring(&mut self, left: &mut [f32], right: &mut [f32]) {
+        if let Some(engine) = &mut self.engine {
+            engine.render(left, right);
+        }
+    }
+
+    fn turn(&mut self, audio: &mut [&mut [f32]], next_event: rack::Next) {
         if let Some(engine) = &mut self.engine {
             engine.update(&self.params);
         }
         self.touch();
-        let total = buffer.samples();
+        let total = audio.first().map_or(0, |a| a.len());
         let mut at = 0;
-        let mut next = context.next_event();
+        let mut next = next_event();
         while at < total {
             while let Some(event) = next.take() {
                 if event.timing() as usize > at {
@@ -462,12 +453,12 @@ impl<I: Instrument> Plugin for Shell<I> {
                     break;
                 }
                 self.handle(event);
-                next = context.next_event();
+                next = next_event();
             }
             let end = next
                 .as_ref()
                 .map_or(total, |e| (e.timing() as usize).clamp(at + 1, total));
-            if let [left, right, ..] = buffer.as_slice()
+            if let [left, right, ..] = &mut *audio
                 && let Some(engine) = &mut self.engine
             {
                 engine.render(&mut left[at..end], &mut right[at..end]);
@@ -479,7 +470,7 @@ impl<I: Instrument> Plugin for Shell<I> {
         }
         while let Some(event) = next.take() {
             self.handle(event);
-            next = context.next_event();
+            next = next_event();
         }
 
         self.since_glow += total;
@@ -509,6 +500,82 @@ impl<I: Instrument> Plugin for Shell<I> {
             self.since_glow = 0;
             self.notifier.notify();
         }
+    }
+}
+
+pub(crate) fn open(
+    name: &'static str,
+    editor: Arc<IcedEditorState>,
+    notifier: PollSubNotifier,
+    state: ui::EditorState,
+) -> Option<IcedEditor> {
+    create_iced_editor(
+        editor,
+        state,
+        notifier,
+        IcedNiceSettings::new()
+            .with_tile(name)
+            .with_resize_hint(ui::RESIZE)
+            .with_poll_interval(std::time::Duration::from_millis(16)),
+        |state, ctx| {
+            Ok(application(state, ctx, ui::Gui::new, ui::Gui::update, ui::Gui::view)
+                .theme(ui::Gui::theme)
+                .style(ui::Gui::style)
+                .scale_factor(ui::Gui::scale_factor)
+                .subscription(ui::Gui::subscription)
+                .run())
+        },
+    )
+}
+
+impl<I: Instrument> Plugin for Shell<I> {
+    const NAME: &'static str = I::NAME;
+    const VENDOR: &'static str = "ZestKeys";
+    const URL: &'static str = "";
+    const EMAIL: &'static str = "";
+    const VERSION: &'static str = env!("CARGO_PKG_VERSION");
+    const AUDIO_IO_LAYOUTS: &'static [AudioIOLayout] = &[AudioIOLayout {
+        main_input_channels: None,
+        main_output_channels: NonZeroU32::new(2),
+        ..AudioIOLayout::const_default()
+    }];
+    const MIDI_INPUT: MidiConfig = MidiConfig::MidiCCs;
+    const SAMPLE_ACCURATE_AUTOMATION: bool = false;
+
+    type Editor = IcedEditor;
+    type SysExMessage = ();
+    type BackgroundTask = ();
+
+    fn params(&self) -> Arc<dyn Params> {
+        self.params.clone()
+    }
+
+    fn editor(&mut self, _executor: AsyncExecutor<Self>) -> Option<Self::Editor> {
+        let state = ui::EditorState::new(self.params.clone(), rack::Slot::face(self), None);
+        open(I::NAME, self.editor.clone(), self.notifier.clone(), state)
+    }
+
+    fn activate(
+        &mut self,
+        _layout: &AudioIOLayout,
+        config: &BufferConfig,
+        _context: &mut impl ActivateContext<Self>,
+    ) -> bool {
+        rack::Slot::start(self, config.sample_rate);
+        true
+    }
+
+    fn reset(&mut self) {
+        rack::Slot::clear(self);
+    }
+
+    fn process(
+        &mut self,
+        buffer: &mut Buffer,
+        _aux: &mut AuxiliaryBuffers,
+        context: &mut impl ProcessContext<Self>,
+    ) -> ProcessStatus {
+        rack::Slot::turn(self, buffer.as_slice(), &mut || context.next_event());
         ProcessStatus::KeepAlive
     }
 }

@@ -8,6 +8,7 @@ for name in "${names[@]}"; do
 done
 cargo xtask bundle "${packages[@]}" --release
 cargo build --release --bins "${packages[@]}"
+cargo build --release -p zestkeys
 apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 mkdir -p "$HOME/.clap" "$HOME/.vst3" "$HOME/.local/bin" "$apps"
 for name in "${names[@]}"; do
@@ -20,4 +21,8 @@ for name in "${names[@]}"; do
   printf '[Desktop Entry]\nType=Application\nName=ZestKeys %s\nExec=%s\nIcon=audio-midi\nCategories=AudioVideo;Audio;Music;\nTerminal=false\n' \
     "$name" "$HOME/.local/bin/$id" > "$apps/$id.desktop"
 done
+install -m 755 target/release/zestkeys "$HOME/.local/bin/zestkeys.new"
+mv "$HOME/.local/bin/zestkeys.new" "$HOME/.local/bin/zestkeys"
+printf '[Desktop Entry]\nType=Application\nName=ZestKeys\nComment=Every ZestKeys instrument in one window\nExec=%s\nIcon=audio-midi\nCategories=AudioVideo;Audio;Music;\nTerminal=false\n' \
+  "$HOME/.local/bin/zestkeys" > "$apps/zestkeys.desktop"
 echo "Installed ${#names[@]} instruments"

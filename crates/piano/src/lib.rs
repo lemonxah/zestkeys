@@ -110,6 +110,7 @@ impl Instrument for Piano {
 
     const NAME: &'static str = "ZestKeys Piano";
     const DESCRIPTION: &'static str = "Physically modelled piano";
+    const ABOUT: &'static str = "Concert grand";
     const CLAP_ID: &'static str = "zestkeys.piano";
     const VST3_ID: [u8; 16] = *b"ZestKeysPiano001";
     const CONTROLS: &'static [(u8, &'static str)] = &[(7, "gain")];

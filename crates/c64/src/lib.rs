@@ -356,6 +356,7 @@ impl Instrument for C64 {
     const NAME: &'static str = "ZestKeys C64";
     const DESCRIPTION: &'static str =
         "Three-voice sound chip instrument with cycle-level emulation";
+    const ABOUT: &'static str = "SID sound chip";
     const CLAP_ID: &'static str = "zestkeys.c64";
     const VST3_ID: [u8; 16] = *b"ZestKeysC64Sid01";
     const CONTROLS: &'static [(u8, &'static str)] = &[(7, "gain")];

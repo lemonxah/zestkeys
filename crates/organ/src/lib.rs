@@ -347,6 +347,7 @@ impl Instrument for Organ {
 
     const NAME: &'static str = "ZestKeys Organ";
     const DESCRIPTION: &'static str = "Modelled pipe organ";
+    const ABOUT: &'static str = "Pipes and drawbars";
     const CLAP_ID: &'static str = "zestkeys.organ";
     const VST3_ID: [u8; 16] = *b"ZestKeysOrgan001";
     const CONTROLS: &'static [(u8, &'static str)] = &[(7, "gain"), (11, "expression")];

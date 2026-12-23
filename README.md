@@ -133,7 +133,7 @@ pkg/rpm/build-rpm.sh
 | `crates/engine` | The sound models. No plugin or interface code |
 | `crates/shell` | Everything the instruments share: plugin wrapper, interface, stage view, standalone |
 | `crates/piano`, `organ`, … | One small crate per instrument: its parameters, presets and layout |
-| `crates/launcher` | The window the AppImage opens |
+| `crates/suite` | The window the AppImage opens |
 
 ## Licence
 

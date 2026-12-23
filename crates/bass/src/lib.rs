@@ -151,6 +151,7 @@ impl Instrument for Bass {
 
     const NAME: &'static str = "ZestKeys Bass";
     const DESCRIPTION: &'static str = "Physically modelled electric bass guitar";
+    const ABOUT: &'static str = "Fingers, pick, slap";
     const CLAP_ID: &'static str = "zestkeys.bass";
     const VST3_ID: [u8; 16] = *b"ZestKeysBassGt01";
     const CONTROLS: &'static [(u8, &'static str)] = &[(7, "gain")];

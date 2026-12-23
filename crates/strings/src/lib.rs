@@ -141,6 +141,7 @@ impl Instrument for Strings {
 
     const NAME: &'static str = "ZestKeys Strings";
     const DESCRIPTION: &'static str = "Physically modelled violin, viola, cello and double bass";
+    const ABOUT: &'static str = "Violin to double bass";
     const CLAP_ID: &'static str = "zestkeys.strings";
     const VST3_ID: [u8; 16] = *b"ZestKeysStrings1";
     const CONTROLS: &'static [(u8, &'static str)] = &[(7, "gain")];

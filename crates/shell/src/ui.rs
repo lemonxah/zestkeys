@@ -1,8 +1,9 @@
 use crate::backdrop::{self, Picker};
+use crate::rack::{self, Rack};
 use crate::shelf::{self, Own, Shelf};
 use crate::stage::{Backdrop, Overlay, Screen, Stage, components};
 use crate::{
-    Control, DETAILS, FIRST_PIANO_KEY, LAST_PIANO_KEY, Layout, PresetValues, Scene, Shared, clock,
+    Control, DETAILS, Face, FIRST_PIANO_KEY, LAST_PIANO_KEY, Layout, PresetValues, Scene, Shared, clock,
 };
 use nice_plug::editor::dpi::LogicalSize;
 use nice_plug::params::internals::ParamPtr;
@@ -32,6 +33,9 @@ const KEYS: Rectangle = Rectangle { x: 20.0, y: 646.0, width: WIDTH - 40.0, heig
 const MARGIN: f32 = 20.0;
 const SPAN: f32 = WIDTH - 40.0;
 const STAGE: Rectangle = Rectangle { x: 262.0, y: 14.0, width: 160.0, height: 34.0 };
+const SWAP: Rectangle = Rectangle { x: 112.0, y: 14.0, width: 138.0, height: 34.0 };
+const TILE: Size = Size { width: 226.0, height: 74.0 };
+const TILES: usize = 5;
 const SLOT: Rectangle = Rectangle { x: 440.0, y: 14.0, width: 320.0, height: 34.0 };
 const NAME: Rectangle = Rectangle { x: 476.0, y: 17.0, width: 248.0, height: 28.0 };
 const MENU_ROWS: usize = 15;
@@ -61,6 +65,37 @@ pub struct EditorState {
     pub picker: Picker,
     pub on_stage: bool,
     pub seen: u32,
+    pub rack: Option<Rack>,
+}
+
+impl EditorState {
+    pub fn new(keep: Arc<dyn Params>, face: Face, rack: Option<Rack>) -> Self {
+        Self {
+            _keep: keep,
+            page: 0,
+            own: None,
+            stage: Stage::new(face.layout.scene == Scene::Screen),
+            picker: Picker::default(),
+            on_stage: false,
+            seen: face.shared.written.load(Relaxed),
+            map: face.map,
+            shared: face.shared,
+            layout: face.layout,
+            presets: face.presets,
+            names: face.names,
+            rack,
+        }
+    }
+
+    fn wear(&mut self, face: Face) {
+        self.seen = face.shared.written.load(Relaxed);
+        self.map = face.map;
+        self.shared = face.shared;
+        self.layout = face.layout;
+        self.presets = face.presets;
+        self.names = face.names;
+        self.page = 0;
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -88,6 +123,9 @@ pub enum Message {
     Speed,
     Keys,
     Load,
+    Choose(bool),
+    Instrument(usize),
+    Install,
 }
 
 struct Cell {
@@ -109,6 +147,7 @@ pub struct Gui {
     plates: Vec<Plate>,
     shown: Shown,
     menu: bool,
+    choosing: bool,
     shelf: Shelf,
     own: Vec<Own>,
     draft: String,
@@ -125,6 +164,19 @@ struct Shown {
     peak: [f32; 2],
     voices: u32,
     last_cc: Option<(u8, u8)>,
+}
+
+impl Shown {
+    fn new() -> Self {
+        Self {
+            glow: [0.0; 128],
+            held: [0.0; 128],
+            detail: [0.0; DETAILS],
+            peak: [0.0; 2],
+            voices: 0,
+            last_cc: None,
+        }
+    }
 }
 
 fn with_alpha(c: Color, a: f32) -> Color {
@@ -193,8 +245,9 @@ impl Gui {
             ctx,
             cells: Vec::new(),
             plates: Vec::new(),
-            shown: Shown { glow: [0.0; 128], held: [0.0; 128], detail: [0.0; DETAILS], peak: [0.0; 2], voices: 0, last_cc: None },
+            shown: Shown::new(),
             menu: false,
+            choosing: false,
         };
         let saved = backdrop::restore(&mut gui.state.stage.options);
         if let Some(path) = saved {
@@ -322,6 +375,31 @@ impl Gui {
         self.gesture(param, true);
         self.write(param, value);
         self.gesture(param, false);
+    }
+
+    fn switch(&mut self, to: usize) {
+        self.choosing = false;
+        let Some(mut rack) = self.state.rack.take() else { return };
+        let from = rack.current();
+        if from != to {
+            for key in &self.state.shared.touch {
+                key.store(0, Relaxed);
+            }
+            for key in 0..128 {
+                self.state.stage.release(key, clock());
+            }
+            rack.own[from] = self.state.own.take();
+            self.state.own = rack.own[to].clone();
+            self.state.wear(rack.faces[to].clone());
+            rack.choose(to);
+            let retro = self.state.layout.scene == Scene::Screen;
+            rack::backdrop_for(&mut self.state.stage, retro);
+            self.shown = Shown::new();
+            self.shelf = Shelf::new(self.state.layout.title);
+            self.own = self.shelf.read();
+            self.arrange();
+        }
+        self.state.rack = Some(rack);
     }
 
     pub fn update(&mut self, message: Message) {
@@ -467,6 +545,20 @@ impl Gui {
                 self.remember();
             }
             Message::Load => self.state.picker.ask(),
+            Message::Choose(open) => {
+                self.choosing = open;
+                if let Some(rack) = &mut self.state.rack {
+                    rack.status.clear();
+                }
+            }
+            Message::Instrument(i) => self.switch(i),
+            Message::Install => {
+                if let Some(rack) = &mut self.state.rack
+                    && let Some(install) = rack.install
+                {
+                    rack.status = install();
+                }
+            }
             Message::Backdrop => {
                 let image = self.state.stage.photo.is_some();
                 let o = &mut self.state.stage.options;
@@ -493,6 +585,9 @@ impl Gui {
     pub fn view(&self) -> Element<'_, Message> {
         let face = Canvas::new(self).width(Fill).height(Fill);
         if !self.state.on_stage {
+            if self.choosing {
+                return stack![face, Canvas::new(Choose(self)).width(Fill).height(Fill)].into();
+            }
             if self.menu {
                 return stack![face, Canvas::new(Menu(self)).width(Fill).height(Fill)].into();
             }
@@ -672,6 +767,17 @@ impl Pen<'_> {
             .stroke(&Path::line(a, b), Stroke::default().with_color(c).with_width(width));
     }
 
+    fn chevron(&mut self, c: Point, up: bool, ink: Color) {
+        let tip = if up { -1.0 } else { 1.0 };
+        let shape = Path::new(|b| {
+            b.move_to(Point::new(c.x, c.y + tip * 4.0));
+            b.line_to(Point::new(c.x - 6.0, c.y - tip * 3.0));
+            b.line_to(Point::new(c.x + 6.0, c.y - tip * 3.0));
+            b.close();
+        });
+        self.frame.fill(&shape, ink);
+    }
+
     fn text(&mut self, s: impl Into<String>, at: Point, size: f32, c: Color, x: Align) {
         self.write(s, at, size, c, x, iced::Font::default());
     }
@@ -711,6 +817,11 @@ impl Gui {
         let accent = self.accent();
         pen.text("ZESTKEYS", Point::new(22.0, 22.0), 12.0, accent, Align::Left);
         pen.text(self.state.layout.title, Point::new(21.0, 42.0), 22.0, BONE, Align::Left);
+        if self.state.rack.is_some() {
+            pen.fill(SWAP, 6.0, with_alpha(accent, 0.18));
+            pen.text("Instruments", Point::new(SWAP.x + 12.0, SWAP.center_y()), 14.0, BONE, Align::Left);
+            pen.chevron(Point::new(SWAP.x + SWAP.width - 15.0, SWAP.center_y()), self.choosing, accent);
+        }
         pen.fill(STAGE, 6.0, with_alpha(accent, 0.18));
         pen.text("Stage view", STAGE.center(), 14.0, BONE, Align::Centre);
         pen.fill(SLOT, 6.0, PLATE);
@@ -727,15 +838,7 @@ impl Gui {
         }
         let name = self.title();
         pen.text(name, NAME.center(), 15.0, BONE, Align::Centre);
-        let c = Point::new(NAME.x + NAME.width - 16.0, NAME.center_y());
-        let tip = if self.menu { -1.0 } else { 1.0 };
-        let down = Path::new(|b| {
-            b.move_to(Point::new(c.x, c.y + tip * 4.0));
-            b.line_to(Point::new(c.x - 6.0, c.y - tip * 3.0));
-            b.line_to(Point::new(c.x + 6.0, c.y - tip * 3.0));
-            b.close();
-        });
-        pen.frame.fill(&down, self.accent());
+        pen.chevron(Point::new(NAME.x + NAME.width - 16.0, NAME.center_y()), self.menu, accent);
         pen.text(
             format!("{} sounding", self.shown.voices),
             Point::new(WIDTH - 200.0, 31.0),
@@ -1149,6 +1252,145 @@ impl Gui {
     }
 }
 
+struct Choose<'a>(&'a Gui);
+
+#[derive(Clone, Copy, PartialEq)]
+enum Tile {
+    Instrument(usize),
+    Install,
+    Inside,
+    Outside,
+}
+
+impl Choose<'_> {
+    fn faces(&self) -> &[Face] {
+        self.0.state.rack.as_ref().map_or(&[], |r| &r.faces)
+    }
+
+    fn panel(&self) -> Rectangle {
+        let rows = self.faces().len().div_ceil(TILES) as f32;
+        let foot = if self.0.state.rack.as_ref().is_some_and(|r| r.install.is_some()) { 44.0 } else { 0.0 };
+        Rectangle {
+            x: MARGIN,
+            y: SWAP.y + SWAP.height + 6.0,
+            width: TILES as f32 * TILE.width + 16.0,
+            height: rows * TILE.height + 16.0 + foot,
+        }
+    }
+
+    fn tile(&self, i: usize) -> Rectangle {
+        let panel = self.panel();
+        Rectangle {
+            x: panel.x + 11.0 + (i % TILES) as f32 * TILE.width,
+            y: panel.y + 11.0 + (i / TILES) as f32 * TILE.height,
+            width: TILE.width - 6.0,
+            height: TILE.height - 6.0,
+        }
+    }
+
+    fn install(&self) -> Option<Rectangle> {
+        self.0.state.rack.as_ref()?.install?;
+        let panel = self.panel();
+        Some(Rectangle { x: panel.x + 11.0, y: panel.y + panel.height - 42.0, width: 220.0, height: 32.0 })
+    }
+
+    fn spot(&self, bounds: Rectangle, cursor: mouse::Cursor) -> Tile {
+        let View { k, offset, .. } = self.0.frame(bounds);
+        let Some(p) = cursor.position_in(bounds) else { return Tile::Outside };
+        let p = Point::new((p.x - offset.x) / k, (p.y - offset.y) / k);
+        if let Some(i) = (0..self.faces().len()).find(|i| self.tile(*i).contains(p)) {
+            return Tile::Instrument(i);
+        }
+        match self.install() {
+            Some(area) if area.contains(p) => Tile::Install,
+            _ if self.panel().contains(p) => Tile::Inside,
+            _ => Tile::Outside,
+        }
+    }
+}
+
+impl canvas::Program<Message> for Choose<'_> {
+    type State = ();
+
+    fn update(
+        &self,
+        _state: &mut (),
+        event: &Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> Option<Action<Message>> {
+        use iced::keyboard::{Event::KeyPressed, Key, key::Named};
+        let publish = |m| Some(Action::publish(m).and_capture());
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(_)) => match self.spot(bounds, cursor) {
+                Tile::Instrument(i) => publish(Message::Instrument(i)),
+                Tile::Install => publish(Message::Install),
+                Tile::Inside => Some(Action::capture()),
+                Tile::Outside => publish(Message::Choose(false)),
+            },
+            Event::Mouse(mouse::Event::CursorMoved { .. }) => Some(Action::request_redraw()),
+            Event::Mouse(mouse::Event::WheelScrolled { .. }) => Some(Action::capture()),
+            Event::Keyboard(KeyPressed { key: Key::Named(Named::Escape), .. }) => publish(Message::Choose(false)),
+            _ => None,
+        }
+    }
+
+    fn draw(
+        &self,
+        _state: &(),
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let gui = self.0;
+        let Some(rack) = &gui.state.rack else { return Vec::new() };
+        let View { k, offset, .. } = gui.frame(bounds);
+        let mut frame = Frame::new(renderer, bounds.size());
+        frame.translate(offset);
+        frame.scale(k);
+        let mut pen = Pen { frame: &mut frame };
+        let panel = self.panel();
+        let rim = Rectangle {
+            x: panel.x - 1.0,
+            y: panel.y - 1.0,
+            width: panel.width + 2.0,
+            height: panel.height + 2.0,
+        };
+        pen.fill(rim, 9.0, blend(RIDGE, gui.accent(), 0.35));
+        pen.fill(panel, 8.0, PLATE);
+        let over = self.spot(bounds, cursor);
+        for (i, face) in rack.faces.iter().enumerate() {
+            let area = self.tile(i);
+            let [r, g, b] = face.layout.accent;
+            let accent = Color::from_rgb(r, g, b);
+            let lit = over == Tile::Instrument(i);
+            let current = i == rack.current();
+            let ground = if current { blend(PLATE, accent, 0.28) } else if lit { RIDGE } else { INK };
+            pen.fill(area, 6.0, ground);
+            pen.fill(Rectangle { width: 4.0, ..area }, 2.0, accent);
+            let left = area.x + 18.0;
+            pen.text(face.layout.title, Point::new(left, area.y + 24.0), 19.0, blend(accent, BONE, 0.25), Align::Left);
+            pen.text(face.about, Point::new(left, area.y + 48.0), 11.5, blend(ASH, BONE, 0.3), Align::Left);
+        }
+        if let Some(area) = self.install() {
+            let strength = if over == Tile::Install { 0.55 } else { 0.32 };
+            pen.fill(area, 5.0, with_alpha(gui.accent(), strength));
+            pen.text("Install plugins for my DAW", area.center(), 13.0, BONE, Align::Centre);
+            let at = Point::new(area.x + area.width + 16.0, area.center_y());
+            pen.text(rack.status.as_str(), at, 13.0, ASH, Align::Left);
+        }
+        vec![frame.into_geometry()]
+    }
+
+    fn mouse_interaction(&self, _state: &(), bounds: Rectangle, cursor: mouse::Cursor) -> mouse::Interaction {
+        match self.spot(bounds, cursor) {
+            Tile::Inside | Tile::Outside => mouse::Interaction::Idle,
+            _ => mouse::Interaction::Pointer,
+        }
+    }
+}
+
 struct Menu<'a>(&'a Gui);
 
 #[derive(Clone, Copy, PartialEq)]
@@ -1421,6 +1663,9 @@ impl canvas::Program<Message> for Gui {
                 if STAGE.contains(p) {
                     return publish(Message::Stage(true));
                 }
+                if self.state.rack.is_some() && SWAP.contains(p) {
+                    return publish(Message::Choose(true));
+                }
                 if NAME.contains(p) {
                     return publish(Message::Menu(true));
                 }
@@ -1601,7 +1846,7 @@ impl canvas::Program<Message> for Gui {
             let p = Point::new((p.x - offset.x) / k, (p.y - offset.y) / k);
             keys.contains(p)
                 || (!self.state.on_stage
-                    && (STAGE.contains(p) || SLOT.contains(p) || self.cells.iter().any(|c| c.area.contains(p))))
+                    && (STAGE.contains(p) || (self.state.rack.is_some() && SWAP.contains(p)) || SLOT.contains(p) || self.cells.iter().any(|c| c.area.contains(p))))
         });
         if over { mouse::Interaction::Pointer } else { mouse::Interaction::default() }
     }

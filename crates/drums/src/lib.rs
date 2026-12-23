@@ -128,6 +128,7 @@ impl Instrument for Drums {
 
     const NAME: &'static str = "ZestKeys Drums";
     const DESCRIPTION: &'static str = "Physically modelled drum kit";
+    const ABOUT: &'static str = "Full kit";
     const CLAP_ID: &'static str = "zestkeys.drums";
     const VST3_ID: [u8; 16] = *b"ZestKeysDrums001";
     const CONTROLS: &'static [(u8, &'static str)] = &[(7, "gain")];

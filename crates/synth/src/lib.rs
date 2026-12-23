@@ -301,6 +301,7 @@ impl Instrument for Synth {
 
     const NAME: &'static str = "ZestKeys Synth";
     const DESCRIPTION: &'static str = "Virtual analogue polyphonic synthesizer";
+    const ABOUT: &'static str = "Analogue polysynth";
     const CLAP_ID: &'static str = "zestkeys.synth";
     const VST3_ID: [u8; 16] = *b"ZestKeysSynth001";
     const CONTROLS: &'static [(u8, &'static str)] = &[(7, "gain")];
