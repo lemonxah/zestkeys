@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/engine", "crates/shell", "crates/piano", "crates/organ", "crates/guitar", "crates/bass", "crates/strings", "crates/winds", "crates/drums", "crates/pad", "crates/scat", "crates/synth", "crates/c64", "crates/suite", "crates/xtask"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 license = "MIT"
 

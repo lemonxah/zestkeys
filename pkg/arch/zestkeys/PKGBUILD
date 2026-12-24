@@ -1,6 +1,6 @@
 pkgname=zestkeys
-pkgver=0.1.0
-_tag=v0.1.0
+pkgver=0.1.1
+_tag=v0.1.1
 pkgrel=1
 pkgdesc="Physically modelled piano, organ, guitar, bass, strings, winds, drums, pad, scat singer, synth and SID instruments (CLAP, VST3, standalone)"
 arch=('x86_64')
