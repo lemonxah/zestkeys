@@ -439,6 +439,10 @@ impl Engine {
         }
     }
 
+    pub fn range(&self) -> (u8, u8) {
+        self.settings.model.range()
+    }
+
     pub fn set(&mut self, settings: Settings) {
         if self.settings.room != settings.room {
             self.room.set_decay(0.6 + 2.4 * settings.room);
@@ -635,12 +639,14 @@ impl Engine {
             let ease = 1.0 - (-2.5 / (time * rate)).exp();
             let wanted = if blowing { puff } else { 0.0 };
             v.tongue *= (-dt / 0.012).exp();
+            let growl = cfg.growl * ((freq - 80.0) / 22.0).clamp(0.0, 1.0);
             let grow_step = (55.0 + freq * 0.17) * TAU / rate;
             let lattice = build.lattice * (0.6 + 0.8 * cfg.brightness) * (0.8 + 0.4 * force);
             let w = TAU * freq / rate;
             let pole = (-w * (lattice / freq).max(2.2) * 1.6).exp();
             let near = (-w * 1.6).exp();
-            v.settle *= (-dt / 0.032).exp();
+            let depth = ((64.0 - freq) / 8.0).clamp(0.0, 1.0);
+            v.settle *= (-dt / (0.032 + 0.088 * depth)).exp();
             let shade = (build.shade + build.hold * v.settle.sqrt()).min(0.97);
             let losses = 2.0 * lag(pole, w) + shelf(near, shade, w) - v.trim * rate / freq;
             let bell = 1.0 - (-TAU * (lattice * freq).sqrt().max(freq * 1.2) / rate).exp();
@@ -652,14 +658,15 @@ impl Engine {
             let travel = span * 0.44 - lag(1.0 - smooth, w);
             let apex = (2.0 * build.apex / SOUND * freq).clamp(0.265, 0.30);
             let spring = TAU * build.reed.max(freq * 3.5) * (0.75 + 0.5 * cfg.embouchure) / rate;
-            let step = 1.0 - (-w * 0.25).exp();
+            let deep = ((110.0 - freq) / 30.0).clamp(0.0, 1.0);
+            let step = 1.0 - (-w * (0.25 - 0.17 * deep)).exp();
             let before = v.tone;
             for i in 0..n {
                 let mut sum = 0.0;
                 for _ in 0..OVER {
                     v.mouth += (wanted - v.mouth) * ease;
                     v.growl = (v.growl + grow_step) % TAU;
-                    let rasp = 1.0 + cfg.growl * 0.55 * v.growl.sin();
+                    let rasp = 1.0 + growl * 0.55 * v.growl.sin();
                     let white = self.noise.bipolar() as f32;
                     v.hiss[0] += rough * (white - v.hiss[0]);
                     let mouth = v.mouth * rasp;
@@ -740,6 +747,7 @@ impl Engine {
             if strong && blowing && v.age > 0.02 && (v.pitch - v.target).abs() < 0.05 {
                 let off = (turn / (TAU * freq * dt)).clamp(-0.06, 0.06);
                 let pace = if v.age < 0.3 { 0.05 } else { 0.12 };
+                let pace = pace + (0.3 - pace) * deep;
                 v.trim = (v.trim + off * dt / pace).clamp(-0.2, 0.2);
                 if v.age > 0.15 {
                     self.trims[v.key as usize & 127] += 0.1 * (-self.trims[v.key as usize & 127] + v.trim);

@@ -392,6 +392,10 @@ impl Instrument for Bass {
         self.0.set(settings(params));
     }
 
+    fn range(&self) -> Option<(u8, u8)> {
+        Some(self.0.range())
+    }
+
     fn reset(&mut self) {
         self.0.reset();
     }

@@ -218,6 +218,9 @@ const KINDS: [Kind; 14] = [
 
 const HAT: usize = 8;
 const OUTPUT: f32 = 0.12;
+const KICK_LIMIT: f32 = 4.5;
+const SNARE_LIMIT: f32 = 4.5;
+const TOM_LIMIT: f32 = 5.0;
 
 struct Piece {
     kind: Kind,
@@ -226,6 +229,9 @@ struct Piece {
     pulse: f32,
     pulse_step: f32,
     force: f32,
+    tap: f32,
+    tap_step: f32,
+    smack: f32,
     bend: f32,
     wash: f32,
     rise: f32,
@@ -249,11 +255,31 @@ pub struct Engine {
     wet: f32,
 }
 
+const BEATER: &[(f64, f64, f64)] = &[
+    (310.0, 0.14, 0.9),
+    (470.0, 0.11, 0.7),
+    (760.0, 0.09, 0.5),
+    (1180.0, 0.07, 0.5),
+    (1850.0, 0.06, 0.6),
+    (2650.0, 0.05, 0.8),
+    (3400.0, 0.04, 0.8),
+    (4700.0, 0.03, 0.6),
+    (6900.0, 0.02, 0.4),
+];
+const STICK: &[(f64, f64, f64)] = &[
+    (620.0, 0.12, 0.5),
+    (980.0, 0.10, 0.5),
+    (1500.0, 0.08, 0.5),
+    (2400.0, 0.06, 0.6),
+    (3900.0, 0.04, 0.6),
+    (6200.0, 0.03, 0.4),
+];
+
 fn octave(semitones: f32) -> f64 {
     2.0f64.powf(semitones as f64 / 12.0)
 }
 
-fn membrane(f0: f64, strike: f64, t60: f64, spread: f64, level: f64) -> impl Iterator<Item = Tone> {
+fn membrane(f0: f64, strike: f64, t60: f64, spread: f64, level: f64, low: f64) -> impl Iterator<Item = Tone> {
     ZEROS.iter().enumerate().map(move |(i, (order, zero))| {
         let ratio = zero / 2.4048;
         let loaded = ratio * (1.0 - 0.12 / (1.0 + i as f64));
@@ -261,7 +287,8 @@ fn membrane(f0: f64, strike: f64, t60: f64, spread: f64, level: f64) -> impl Ite
         let own = bessel(order + 1, *zero).abs().max(0.05);
         let freq = f0 * loaded / 0.88;
         let slow = 6.9 / t60;
-        let decay = slow * (1.0 + spread * (ratio - 1.0)) * if *order == 0 { 1.25 } else { 1.0 };
+        let decay = slow * (1.0 + spread * (ratio - 1.0)) * if *order == 0 && i > 0 { 1.25 } else { 1.0 };
+        let level = if i == 0 { level * low } else { level };
         let radiation = 1.0 / (1.0 + 0.55 * *order as f64);
         Tone { freq, decay, gain: level * hit / own * radiation / ratio.sqrt() }
     })
@@ -298,19 +325,25 @@ impl Piece {
         match self.kind {
             Kind::Kick => {
                 let tune = octave(c.kick_tune);
-                let t = 0.42 * c.kick_length as f64;
-                self.main.load(sr, membrane(50.0 * tune, 0.12, t, 1.5, 7.8));
+                let t = 0.80 * c.kick_length as f64;
+                let shell = [(88.0, 0.55, 2.6), (134.0, 0.40, 1.1), (196.0, 0.32, 0.8)];
+                let shell = shell.into_iter().map(|(f, t60, gain)| Tone {
+                    freq: f * tune,
+                    decay: 6.9 / (t60 * c.kick_length as f64),
+                    gain,
+                });
+                self.main.load(sr, membrane(53.0 * tune, 0.16, t, 1.1, 5.0, 2.0).chain(shell));
                 self.extra.load(
                     sr,
-                    chimes(&[(1850.0, 0.03, 0.5), (3100.0, 0.02, 0.6), (4700.0, 0.014, 0.5)], 1.0, 0.55 * c.kick_click as f64),
+                    chimes(BEATER, 1.0, 3.0 * c.kick_click as f64),
                 );
             }
             Kind::Snare => {
                 let tune = octave(c.snare_tune);
-                let t = 0.24 * c.snare_length as f64;
-                self.main.load(sr, membrane(182.0 * tune, 0.28, t, 0.55, 2.0));
+                let t = 0.36 * c.snare_length as f64;
+                self.main.load(sr, membrane(178.0 * tune, 0.28, t, 0.55, 2.3, 1.9));
                 let fast = 34.0 / (c.snare_length as f64).max(0.2);
-                self.extra.load(sr, plate(41, 160, 900.0, 11_500.0, fast, 5.0, 0.10, -0.35));
+                self.extra.load(sr, plate(41, 160, 500.0, 11_500.0, fast, 5.0, 0.044, -0.85));
             }
             Kind::Block => {
                 self.main.load(
@@ -324,34 +357,34 @@ impl Piece {
                 self.extra.load(sr, plate(43, 96, 750.0, 5200.0, 95.0, 8.0, 0.16, -0.35));
             }
             Kind::Tom(i) => {
-                let f = [78.0, 104.0, 138.0, 178.0][i] * octave(c.tom_tune);
-                let t = [1.05, 0.9, 0.75, 0.62][i] * c.tom_length as f64;
-                self.main.load(sr, membrane(f, 0.24, t, 0.75, 2.4));
-                self.extra.load(sr, chimes(&[(2400.0, 0.02, 0.5), (3900.0, 0.012, 0.4)], 1.0, 0.22));
+                let f = [70.0, 96.0, 128.0, 166.0][i] * octave(c.tom_tune);
+                let t = [1.7, 1.45, 1.2, 1.0][i] * c.tom_length as f64;
+                self.main.load(sr, membrane(f, 0.30, t, 0.75, 2.2, 1.9));
+                self.extra.load(sr, chimes(STICK, 1.0, 1.1));
             }
             Kind::Hat => {
                 let slow = 5.0 / c.hat_length as f64;
-                self.main.load(sr, plate(51, 96, 420.0 * hats, 3600.0 * hats, slow, 1.3, 0.042, 0.2));
-                self.extra.load(sr, plate(52, 256, 3600.0 * hats, 16_500.0, slow, 0.5, 0.090, 0.0));
+                self.main.load(sr, plate(51, 96, 240.0 * hats, 3600.0 * hats, slow, 1.3, 0.085, -0.25));
+                self.extra.load(sr, plate(52, 256, 3600.0 * hats, 16_500.0, slow, 0.5, 0.075, -0.45));
             }
             Kind::Crash => {
-                self.main.load(sr, plate(61, 128, 210.0 * size, 3000.0, 1.3 / long, 0.8 / long, 0.040, -0.1));
-                self.extra.load(sr, plate(62, 320, 3000.0, 16_000.0, 1.8 / long, 0.38 / long, 0.050 * wash, -0.25));
+                self.main.load(sr, plate(61, 128, 210.0 * size, 3000.0, 1.3 / long, 0.8 / long, 0.062, -0.25));
+                self.extra.load(sr, plate(62, 320, 3000.0, 16_000.0, 1.8 / long, 0.38 / long, 0.066 * wash, -1.1));
             }
             Kind::Ride => {
-                self.main.load(sr, plate(71, 128, 260.0 * size, 3400.0, 1.0 / long, 0.55 / long, 0.085, 0.25));
-                self.extra.load(sr, plate(72, 224, 3400.0, 14_500.0, 1.6 / long, 0.30 / long, 0.095 * wash, -0.2));
+                self.main.load(sr, plate(71, 128, 260.0 * size, 3400.0, 1.0 / long, 0.55 / long, 0.085, 0.0));
+                self.extra.load(sr, plate(72, 224, 3400.0, 14_500.0, 1.6 / long, 0.30 / long, 0.095 * wash, -0.6));
             }
             Kind::Bell => {
                 self.main.load(
                     sr,
-                    chimes(&[(622.0, 2.2, 0.7), (1115.0, 2.6, 1.0), (1784.0, 2.2, 0.9), (2570.0, 1.8, 0.9), (3492.0, 1.4, 0.8), (4688.0, 1.1, 0.6), (6120.0, 0.8, 0.5)], size, 0.5),
+                    chimes(&[(401.0, 1.6, 0.4), (622.0, 2.2, 0.45), (1115.0, 2.6, 0.6), (1784.0, 2.2, 0.8), (2570.0, 2.0, 1.3), (3492.0, 1.8, 1.4), (4688.0, 1.4, 1.1), (6120.0, 0.9, 0.7)], size, 0.5),
                 );
-                self.extra.load(sr, plate(73, 128, 2600.0, 12_000.0, 3.0 / long, 0.8 / long, 0.018, 0.0));
+                self.extra.load(sr, plate(73, 128, 2600.0, 12_000.0, 3.0 / long, 0.8 / long, 0.040, -0.4));
             }
             Kind::Splash => {
-                self.main.load(sr, plate(81, 96, 520.0 * size, 4200.0, 5.0 / long, 1.3 / long, 0.075, 0.0));
-                self.extra.load(sr, plate(82, 224, 4200.0, 16_000.0, 5.0 / long, 0.7 / long, 0.080 * wash, -0.1));
+                self.main.load(sr, plate(81, 96, 520.0 * size, 4200.0, 5.0 / long, 1.3 / long, 0.085, -0.2));
+                self.extra.load(sr, plate(82, 224, 4200.0, 16_000.0, 5.0 / long, 0.7 / long, 0.080 * wash, -0.6));
             }
             Kind::China => {
                 self.main.load(sr, plate(91, 128, 240.0 * size, 3200.0, 3.0 / long, 1.2 / long, 0.060, 0.3));
@@ -395,6 +428,9 @@ impl Engine {
                 pulse: 1.0,
                 pulse_step: 0.1,
                 force: 0.0,
+                tap: 1.0,
+                tap_step: 0.1,
+                smack: 0.0,
                 bend: 0.0,
                 wash: 0.0,
                 rise: 0.0,
@@ -422,6 +458,7 @@ impl Engine {
         };
         engine.room.set_decay(settings.decay);
         engine.room.set_tone(6500.0);
+        engine.room.set_warmth(1.0, 10.0);
         engine
     }
 
@@ -457,6 +494,8 @@ impl Engine {
             p.main.reset();
             p.extra.reset();
             p.pulse = 1.0;
+            p.tap = 1.0;
+            p.smack = 0.0;
             p.wash = 0.0;
             p.rise = 0.0;
             p.follow = 0.0;
@@ -500,6 +539,9 @@ impl Engine {
             _ => {}
         }
         p.pulse = 0.0;
+        p.tap = 0.0;
+        p.tap_step = hard / (0.0006 * self.sample_rate);
+        p.smack = force;
         p.pulse_step = 1.0 / (time * self.sample_rate);
         p.force = force * (0.0011 / time).sqrt();
         p.bend = match p.kind {
@@ -548,11 +590,11 @@ impl Engine {
         let cfg = self.settings;
         self.open += (self.open_target - self.open) * (1.0 - (-dt / 0.018).exp());
         let shut = (1.0 - self.open).powi(2);
-        let hold_hat = (-(shut * 62.0 / cfg.hat_length.max(0.2)) / sr).exp();
+        let hold_hat = (-(shut * 30.0 / cfg.hat_length.max(0.2)) / sr).exp();
         let mut l = [0.0f32; BLOCK];
         let mut r = [0.0f32; BLOCK];
         for p in &mut self.pieces {
-            let busy = p.pulse < 1.0 || p.main.alive || p.extra.alive || p.rise > 1.0e-4 || p.wash > 1.0e-4;
+            let busy = p.pulse < 1.0 || p.main.alive || p.extra.alive || p.rise > 1.0e-4 || p.wash > 1.0e-4 || p.smack > 1.0e-4;
             if !busy {
                 continue;
             }
@@ -575,9 +617,18 @@ impl Engine {
 
             let mut feed = hit;
             match p.kind {
-                Kind::Kick | Kind::Tom(_) | Kind::Block => {}
+                Kind::Block => {}
+                Kind::Kick | Kind::Tom(_) => {
+                    let fall = (-1.0 / (0.004 * sr)).exp();
+                    for x in &mut feed[..n] {
+                        let tap = if p.tap < 1.0 { (p.tap * std::f32::consts::PI).sin() * p.force } else { 0.0 };
+                        p.tap += p.tap_step;
+                        *x = tap * 2.0 + self.noise.bipolar() as f32 * p.smack * 0.35;
+                        p.smack *= fall;
+                    }
+                }
                 Kind::Snare => {
-                    let fall = (-1.0 / (0.030 * cfg.snare_length.max(0.2) * sr)).exp();
+                    let fall = (-1.0 / (0.045 * cfg.snare_length.max(0.2) * sr)).exp();
                     for i in 0..n {
                         p.follow = (p.follow * fall).max(out[i].abs().min(1.2));
                         let rattle = self.noise.bipolar() as f32 * p.follow * p.follow.sqrt();
@@ -619,6 +670,17 @@ impl Engine {
                 }
             }
             p.extra.render(&feed[..n], 0.0, hold, &mut out[..n]);
+            let limit = match p.kind {
+                Kind::Kick => KICK_LIMIT,
+                Kind::Snare => SNARE_LIMIT,
+                Kind::Tom(_) => TOM_LIMIT,
+                _ => 0.0,
+            };
+            if limit > 0.0 {
+                for x in &mut out[..n] {
+                    *x = limit * (*x / limit).tanh();
+                }
+            }
             let level = match p.kind {
                 Kind::Kick => cfg.kick_level,
                 Kind::Snare | Kind::Block | Kind::Clap => cfg.snare_level,

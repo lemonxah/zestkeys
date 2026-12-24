@@ -1,4 +1,4 @@
-use crate::{Face, Instrument, Shell, backdrop, stage, ui};
+use crate::{DRUMS, Face, Instrument, Shell, backdrop, player, stage, ui};
 use nice_plug::params::internals::ParamPtr;
 use nice_plug::prelude::*;
 use nice_plug_iced::iced::PollSubNotifier;
@@ -99,6 +99,9 @@ pub struct Suite<L: Lineup> {
     editor: Arc<IcedEditorState>,
     notifier: PollSubNotifier,
     lineup: std::marker::PhantomData<L>,
+    deck: player::Deck,
+    beats: Option<usize>,
+    sample_rate: f32,
 }
 
 impl<L: Lineup> Default for Suite<L> {
@@ -110,6 +113,7 @@ impl<L: Lineup> Default for Suite<L> {
             slot.adopt(editor.clone(), notifier.clone());
         }
         let params = slots.iter().map(|s| (s.face().layout.title.to_lowercase(), s.params())).collect();
+        let beats = slots.iter().position(|s| s.face().layout.title == DRUMS);
         let now = FIRST.load(Relaxed).min(slots.len() - 1);
         Self {
             slots,
@@ -123,6 +127,9 @@ impl<L: Lineup> Default for Suite<L> {
             editor,
             notifier,
             lineup: std::marker::PhantomData,
+            deck: player::Deck::new(Arc::default()),
+            beats,
+            sample_rate: 48_000.0,
         }
     }
 }
@@ -195,7 +202,7 @@ impl<L: Lineup> Plugin for Suite<L> {
             faces,
         };
         let face = rack.faces[rack.current()].clone();
-        let state = ui::EditorState::new(self.params.clone(), face, Some(rack));
+        let state = ui::EditorState::new(self.params.clone(), face, Some(rack), self.deck.remote().clone());
         crate::open(L::NAME, self.editor.clone(), self.notifier.clone(), state)
     }
 
@@ -214,6 +221,8 @@ impl<L: Lineup> Plugin for Suite<L> {
         self.spare = [vec![0.0; most], vec![0.0; most]];
         self.fade = (FADE * config.sample_rate) as usize;
         self.leaving = None;
+        self.sample_rate = config.sample_rate;
+        self.deck.remote().begin();
         true
     }
 
@@ -237,9 +246,12 @@ impl<L: Lineup> Plugin for Suite<L> {
         if self.leaving.is_some_and(|(old, _)| old == self.now) {
             self.leaving = None;
         }
-        let pedal = &mut self.pedal;
+        self.deck.remote().for_drums(self.beats == Some(self.now));
+        self.deck.advance(buffer.samples(), self.sample_rate);
+        let (pedal, deck) = (&mut self.pedal, &mut self.deck);
+        let mut held = None;
         let mut next = || {
-            let event = context.next_event();
+            let event = deck.merge(&mut held, &mut || context.next_event());
             if let Some(NoteEvent::MidiCC { cc: PEDAL, value, .. }) = event {
                 *pedal = value;
             }

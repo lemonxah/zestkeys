@@ -33,6 +33,8 @@ pub enum Words {
 pub struct ScatParams {
     #[id = "style"]
     style: EnumParam<Words>,
+    #[id = "octave"]
+    octave: IntParam,
     #[id = "singers"]
     singers: IntParam,
     #[id = "gain"]
@@ -74,6 +76,7 @@ impl Default for ScatParams {
         let d = Settings::default();
         Self {
             style: EnumParam::new("Words", Words::Scat),
+            octave: IntParam::new("Octave", d.octave as i32, IntRange::Linear { min: -2, max: 1 }),
             singers: IntParam::new("Singers", 1, IntRange::Linear { min: 1, max: 4 }),
             gain: decibels("Volume", 0.0, -40.0, 12.0),
             tuning: linear("Concert Pitch", d.tuning, 415.0, 466.0, " Hz"),
@@ -106,6 +109,7 @@ fn settings(p: &ScatParams) -> Settings {
             Words::Wow => Style::Wow,
             Words::Hum => Style::Hum,
         },
+        octave: p.octave.value() as i8,
         singers: p.singers.value() as u8,
         gain: gain(p.gain.value()),
         tuning: p.tuning.value(),
@@ -231,6 +235,7 @@ impl Instrument for Scat {
         Preset {
             name: "Little Voices",
             values: &[
+                ("octave", 0.0),
                 ("size", 0.0),
                 ("breath", 0.5),
                 ("singers", 3.0),
@@ -242,6 +247,7 @@ impl Instrument for Scat {
         Preset {
             name: "Humming Choir",
             values: &[
+                ("octave", 0.0),
                 ("style", 6.0),
                 ("hard", 1.0),
                 ("singers", 4.0),
@@ -298,9 +304,10 @@ impl Instrument for Scat {
                 sections: vec![
                     Section {
                         title: "Words",
-                        columns: 1,
+                        columns: 2,
                         controls: vec![
                             Choice("style", "Words"),
+                            Knob("octave", "Octave"),
                         ],
                     },
                     Section {

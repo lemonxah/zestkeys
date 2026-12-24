@@ -1,4 +1,6 @@
 use crate::backdrop::{self, Picker};
+use crate::inputs::{self, Device};
+use crate::player::Remote;
 use crate::rack::{self, Rack};
 use crate::shelf::{self, Own, Shelf};
 use crate::stage::{Backdrop, Overlay, Screen, Stage, components};
@@ -38,6 +40,16 @@ const TILE: Size = Size { width: 226.0, height: 74.0 };
 const TILES: usize = 5;
 const SLOT: Rectangle = Rectangle { x: 440.0, y: 14.0, width: 320.0, height: 34.0 };
 const NAME: Rectangle = Rectangle { x: 476.0, y: 17.0, width: 248.0, height: 28.0 };
+const MIDI: Rectangle = Rectangle { x: 774.0, y: 14.0, width: 132.0, height: 34.0 };
+const MIDI_ROW: Size = Size { width: 380.0, height: 36.0 };
+const MIDI_HEAD: f32 = 34.0;
+const MIDI_MOST: usize = 12;
+const OPEN: Rectangle = Rectangle { x: 20.0, y: 749.0, width: 120.0, height: 25.0 };
+const PLAY: Rectangle = Rectangle { x: 146.0, y: 749.0, width: 34.0, height: 25.0 };
+const TAPE: Rectangle = Rectangle { x: 186.0, y: 749.0, width: 420.0, height: 25.0 };
+const PACE: Rectangle = Rectangle { x: 612.0, y: 749.0, width: 64.0, height: 25.0 };
+const PART: Rectangle = Rectangle { x: 682.0, y: 749.0, width: 210.0, height: 25.0 };
+const PACES: [f32; 9] = [0.25, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.25, 1.5];
 const MENU_ROWS: usize = 15;
 const MENU_ROW: Size = Size { width: 208.0, height: 30.0 };
 const MENU_HEAD: f32 = 28.0;
@@ -66,10 +78,11 @@ pub struct EditorState {
     pub on_stage: bool,
     pub seen: u32,
     pub rack: Option<Rack>,
+    pub player: Arc<Remote>,
 }
 
 impl EditorState {
-    pub fn new(keep: Arc<dyn Params>, face: Face, rack: Option<Rack>) -> Self {
+    pub fn new(keep: Arc<dyn Params>, face: Face, rack: Option<Rack>, player: Arc<Remote>) -> Self {
         Self {
             _keep: keep,
             page: 0,
@@ -84,6 +97,7 @@ impl EditorState {
             presets: face.presets,
             names: face.names,
             rack,
+            player,
         }
     }
 
@@ -100,6 +114,13 @@ impl EditorState {
 
 #[derive(Debug, Clone, Copy)]
 pub enum Message {
+    Open,
+    Play,
+    Seek(f32),
+    Pace(bool),
+    Part(bool),
+    Inputs(bool),
+    Input(usize),
     Poll,
     Resized,
     Begin(usize),
@@ -147,6 +168,8 @@ pub struct Gui {
     plates: Vec<Plate>,
     shown: Shown,
     menu: bool,
+    wiring: bool,
+    devices: Vec<Device>,
     choosing: bool,
     shelf: Shelf,
     own: Vec<Own>,
@@ -247,6 +270,8 @@ impl Gui {
             plates: Vec::new(),
             shown: Shown::new(),
             menu: false,
+            wiring: false,
+            devices: Vec::new(),
             choosing: false,
         };
         let saved = backdrop::restore(&mut gui.state.stage.options);
@@ -406,6 +431,9 @@ impl Gui {
         let shared = self.state.shared.clone();
         match message {
             Message::Poll => {
+                if self.wiring {
+                    self.devices = inputs::devices();
+                }
                 for (w, word) in shared.moved.iter().enumerate() {
                     let mut bits = word.swap(0, Relaxed);
                     while bits != 0 {
@@ -460,6 +488,29 @@ impl Gui {
             Message::Set(p, v) => self.write(p, v),
             Message::End(p) => self.gesture(p, false),
             Message::Once(p, v) => self.once(p, v),
+            Message::Open => self.state.player.ask(),
+            Message::Play => self.state.player.toggle(),
+            Message::Seek(t) => {
+                if let Some(song) = self.state.player.song() {
+                    self.state.player.jump(t as f64 * song.length);
+                }
+            }
+            Message::Pace(up) => {
+                let now = self.state.player.speed();
+                let near = PACES.iter().position(|p| (p - now).abs() < 0.01).unwrap_or(6);
+                let next = if up { (near + 1) % PACES.len() } else { (near + PACES.len() - 1) % PACES.len() };
+                self.state.player.set_speed(PACES[next]);
+            }
+            Message::Part(back) => self.state.player.next_part(back),
+            Message::Inputs(open) => {
+                self.wiring = open;
+                self.devices = inputs::devices();
+            }
+            Message::Input(i) => {
+                if let Some(device) = self.devices.get(i) {
+                    inputs::link(&device.port, !device.linked);
+                }
+            }
             Message::Menu(open) => {
                 self.menu = open;
                 self.doomed = None;
@@ -587,6 +638,9 @@ impl Gui {
         if !self.state.on_stage {
             if self.choosing {
                 return stack![face, Canvas::new(Choose(self)).width(Fill).height(Fill)].into();
+            }
+            if self.wiring {
+                return stack![face, Canvas::new(Wiring(self)).width(Fill).height(Fill)].into();
             }
             if self.menu {
                 return stack![face, Canvas::new(Menu(self)).width(Fill).height(Fill)].into();
@@ -716,6 +770,7 @@ pub struct Interaction {
     drag: Option<Drag>,
     key: Option<u8>,
     playing: bool,
+    seeking: bool,
     fine: bool,
     click: Option<(usize, Instant)>,
     moved: Option<Instant>,
@@ -835,6 +890,11 @@ impl Gui {
                 b.close();
             });
             pen.frame.fill(&arrow, BONE);
+        }
+        if inputs::available() {
+            pen.fill(MIDI, 6.0, with_alpha(accent, 0.18));
+            pen.text("MIDI inputs", Point::new(MIDI.x + 14.0, MIDI.center_y()), 14.0, BONE, Align::Left);
+            pen.chevron(Point::new(MIDI.x + MIDI.width - 16.0, MIDI.center_y()), self.wiring, accent);
         }
         let name = self.title();
         pen.text(name, NAME.center(), 15.0, BONE, Align::Centre);
@@ -1249,8 +1309,8 @@ impl Gui {
 
     fn draw_keys(&self, pen: &mut Pen, keys: Rectangle) {
         let accent = self.accent();
-        let (low, high) = self.state.layout.range;
-        pen.fill(Rectangle { height: keys.height + 40.0, ..keys }, 0.0, INK);
+        let (low, high) = self.state.shared.range().unwrap_or(self.state.layout.range);
+        pen.fill(Rectangle { height: keys.height + 2.0, ..keys }, 0.0, INK);
         for black in [false, true] {
             for key in (FIRST_PIANO_KEY..=LAST_PIANO_KEY).filter(|k| Self::is_black(*k) == black) {
                 let r = Self::key_area(key, keys);
@@ -1289,11 +1349,54 @@ impl Gui {
 
     fn draw_status(&self, pen: &mut Pen) {
         let y = HEIGHT - 16.0;
-        let hint = "Drag to adjust, Shift for fine, scroll to nudge, double-click to reset";
-        pen.text(hint, Point::new(20.0, y), 12.0, ASH, Align::Left);
+        let accent = self.accent();
+        let player = &self.state.player;
+        pen.fill(OPEN, 5.0, with_alpha(accent, 0.18));
+        pen.text("Open MIDI file", OPEN.center(), 12.5, BONE, Align::Centre);
+        if let Some(song) = player.song() {
+            pen.fill(PLAY, 5.0, with_alpha(accent, if player.playing() { 0.45 } else { 0.18 }));
+            let c = PLAY.center();
+            if player.playing() {
+                for x in [-5.0, 1.5] {
+                    pen.fill(Rectangle { x: c.x + x, y: c.y - 6.0, width: 3.5, height: 12.0 }, 1.0, BONE);
+                }
+            } else {
+                let arrow = Path::new(|b| {
+                    b.move_to(Point::new(c.x + 6.0, c.y));
+                    b.line_to(Point::new(c.x - 4.5, c.y - 6.5));
+                    b.line_to(Point::new(c.x - 4.5, c.y + 6.5));
+                    b.close();
+                });
+                pen.frame.fill(&arrow, BONE);
+            }
+            let done = (player.place() / song.length.max(0.001)).clamp(0.0, 1.0) as f32;
+            pen.fill(TAPE, 5.0, PLATE);
+            if done > 0.012 {
+                pen.fill(Rectangle { width: TAPE.width * done, ..TAPE }, 5.0, with_alpha(accent, 0.35));
+            }
+            let clip = |s: &str, most: usize| -> String {
+                if s.chars().count() > most { s.chars().take(most - 1).chain(['…']).collect() } else { s.into() }
+            };
+            let time = |s: f64| format!("{}:{:02}", s as u64 / 60, s as u64 % 60);
+            pen.text(clip(&song.name, 42), Point::new(TAPE.x + 10.0, y - 2.0), 12.0, BONE, Align::Left);
+            let clock = format!("{} / {}", time(player.place()), time(song.length));
+            pen.text(clock, Point::new(TAPE.x + TAPE.width - 10.0, y - 2.0), 12.0, BONE, Align::Right);
+            pen.fill(PACE, 5.0, PLATE);
+            pen.text(format!("{:.0} %", player.speed() * 100.0), PACE.center(), 12.0, BONE, Align::Centre);
+            pen.fill(PART, 5.0, PLATE);
+            let part = match player.part().and_then(|p| song.parts.get(p)) {
+                Some(part) => clip(&part.name, 26),
+                None => "All parts".into(),
+            };
+            pen.text(part, PART.center(), 12.0, BONE, Align::Centre);
+        } else {
+            let hint = "Drag to adjust, Shift for fine, scroll to nudge, double-click to reset";
+            let line = player.fault().unwrap_or(hint.into());
+            pen.text(line, Point::new(OPEN.x + OPEN.width + 16.0, y - 2.0), 12.0, ASH, Align::Left);
+        }
         let held: Vec<String> = (0..128u8)
             .filter(|k| self.state.shared.held[*k as usize].load(Relaxed) > 0)
-            .take(10)
+            .take(if self.state.player.song().is_some() { 7 } else { 10 })
             .map(|k| {
                 let names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
                 format!("{}{}", names[k as usize % 12], k as i32 / 12 - 1)
@@ -1443,6 +1546,130 @@ impl canvas::Program<Message> for Choose<'_> {
         match self.spot(bounds, cursor) {
             Tile::Inside | Tile::Outside => mouse::Interaction::Idle,
             _ => mouse::Interaction::Pointer,
+        }
+    }
+}
+
+struct Wiring<'a>(&'a Gui);
+
+#[derive(Clone, Copy, PartialEq)]
+enum Wire {
+    Device(usize),
+    Inside,
+    Outside,
+}
+
+impl Wiring<'_> {
+    fn shown(&self) -> &[Device] {
+        let devices = &self.0.devices;
+        &devices[..devices.len().min(MIDI_MOST)]
+    }
+
+    fn panel(&self) -> Rectangle {
+        let rows = self.shown().len().max(1) as f32;
+        Rectangle {
+            x: MIDI.x,
+            y: MIDI.y + MIDI.height + 6.0,
+            width: MIDI_ROW.width + 16.0,
+            height: MIDI_HEAD + rows * MIDI_ROW.height + 10.0,
+        }
+    }
+
+    fn row(&self, i: usize) -> Rectangle {
+        let panel = self.panel();
+        let y = panel.y + MIDI_HEAD + i as f32 * MIDI_ROW.height;
+        Rectangle { x: panel.x + 8.0, y: y + 1.0, width: MIDI_ROW.width, height: MIDI_ROW.height - 2.0 }
+    }
+
+    fn spot(&self, bounds: Rectangle, cursor: mouse::Cursor) -> Wire {
+        let View { k, offset, .. } = self.0.frame(bounds);
+        let Some(p) = cursor.position_in(bounds) else { return Wire::Outside };
+        let p = Point::new((p.x - offset.x) / k, (p.y - offset.y) / k);
+        match (0..self.shown().len()).find(|i| self.row(*i).contains(p)) {
+            Some(i) => Wire::Device(i),
+            None if self.panel().contains(p) => Wire::Inside,
+            None => Wire::Outside,
+        }
+    }
+}
+
+impl canvas::Program<Message> for Wiring<'_> {
+    type State = ();
+
+    fn update(
+        &self,
+        _state: &mut (),
+        event: &Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> Option<Action<Message>> {
+        use iced::keyboard::{Event::KeyPressed, Key, key::Named};
+        let publish = |m| Some(Action::publish(m).and_capture());
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(_)) => match self.spot(bounds, cursor) {
+                Wire::Device(i) => publish(Message::Input(i)),
+                Wire::Inside => Some(Action::capture()),
+                Wire::Outside => publish(Message::Inputs(false)),
+            },
+            Event::Mouse(mouse::Event::CursorMoved { .. }) => Some(Action::request_redraw()),
+            Event::Mouse(mouse::Event::WheelScrolled { .. }) => Some(Action::capture()),
+            Event::Keyboard(KeyPressed { key: Key::Named(Named::Escape), .. }) => publish(Message::Inputs(false)),
+            _ => None,
+        }
+    }
+
+    fn draw(
+        &self,
+        _state: &(),
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let gui = self.0;
+        let View { k, offset, .. } = gui.frame(bounds);
+        let mut frame = Frame::new(renderer, bounds.size());
+        frame.translate(offset);
+        frame.scale(k);
+        let mut pen = Pen { frame: &mut frame };
+        let panel = self.panel();
+        let accent = gui.accent();
+        let rim = Rectangle {
+            x: panel.x - 1.0,
+            y: panel.y - 1.0,
+            width: panel.width + 2.0,
+            height: panel.height + 2.0,
+        };
+        pen.fill(rim, 9.0, blend(RIDGE, accent, 0.35));
+        pen.fill(panel, 8.0, PLATE);
+        let left = panel.x + 20.0;
+        pen.text("Play from", Point::new(left, panel.y + 19.0), 12.0, accent, Align::Left);
+        let over = self.spot(bounds, cursor);
+        for (i, device) in self.shown().iter().enumerate() {
+            let row = self.row(i);
+            let hover = over == Wire::Device(i);
+            if hover {
+                pen.fill(row, 5.0, RIDGE);
+            }
+            let ink = if device.linked || hover { BONE } else { ASH };
+            let name: String = device.label.chars().take(42).collect();
+            pen.text(name, Point::new(left, row.center_y()), 14.0, ink, Align::Left);
+            let switch = Rectangle { x: row.x + row.width - 50.0, y: row.center_y() - 10.0, width: 38.0, height: 20.0 };
+            pen.fill(switch, 10.0, if device.linked { accent } else { blend(RIDGE, ASH, 0.25) });
+            let x = if device.linked { switch.x + 28.0 } else { switch.x + 10.0 };
+            pen.frame.fill(&Path::circle(Point::new(x, switch.center_y()), 7.0), if device.linked { INK } else { ASH });
+        }
+        if gui.devices.is_empty() {
+            let at = Point::new(left, self.row(0).center_y());
+            pen.text("No MIDI devices yet. Plug one in and it appears here.", at, 13.0, ASH, Align::Left);
+        }
+        vec![frame.into_geometry()]
+    }
+
+    fn mouse_interaction(&self, _state: &(), bounds: Rectangle, cursor: mouse::Cursor) -> mouse::Interaction {
+        match self.spot(bounds, cursor) {
+            Wire::Device(_) => mouse::Interaction::Pointer,
+            _ => mouse::Interaction::Idle,
         }
     }
 }
@@ -1719,8 +1946,24 @@ impl canvas::Program<Message> for Gui {
                 if STAGE.contains(p) {
                     return publish(Message::Stage(true));
                 }
+                if OPEN.contains(p) {
+                    return publish(Message::Open);
+                }
+                if self.state.player.song().is_some() {
+                    if TAPE.contains(p) {
+                        state.seeking = true;
+                        return publish(Message::Seek(((p.x - TAPE.x) / TAPE.width).clamp(0.0, 1.0)));
+                    }
+                    let actions = [(PLAY, Message::Play), (PACE, Message::Pace(true)), (PART, Message::Part(false))];
+                    if let Some((_, message)) = actions.into_iter().find(|(area, _)| area.contains(p)) {
+                        return publish(message);
+                    }
+                }
                 if self.state.rack.is_some() && SWAP.contains(p) {
                     return publish(Message::Choose(true));
+                }
+                if inputs::available() && MIDI.contains(p) {
+                    return publish(Message::Inputs(true));
                 }
                 if NAME.contains(p) {
                     return publish(Message::Menu(true));
@@ -1771,7 +2014,12 @@ impl canvas::Program<Message> for Gui {
                     }
                 }
             }
+            Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Space),
+                ..
+            }) if self.state.player.song().is_some() => publish(Message::Play),
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+                state.seeking = false;
                 if state.playing {
                     state.playing = false;
                     self.play(None, state);
@@ -1782,6 +2030,9 @@ impl canvas::Program<Message> for Gui {
             Event::Mouse(mouse::Event::CursorMoved { .. }) => {
                 let p = at?;
                 state.moved = Some(Instant::now());
+                if state.seeking {
+                    return publish(Message::Seek(((p.x - TAPE.x) / TAPE.width).clamp(0.0, 1.0)));
+                }
                 if state.playing {
                     self.play(self.key_at(p, keys), state);
                 }
@@ -1795,6 +2046,12 @@ impl canvas::Program<Message> for Gui {
             }
             Event::Mouse(mouse::Event::WheelScrolled { delta }) if !self.state.on_stage => {
                 let p = at?;
+                if self.state.player.song().is_some() && (PACE.contains(p) || PART.contains(p)) {
+                    let up = match delta {
+                        mouse::ScrollDelta::Lines { y, .. } | mouse::ScrollDelta::Pixels { y, .. } => *y > 0.0,
+                    };
+                    return publish(if PACE.contains(p) { Message::Pace(up) } else { Message::Part(up) });
+                }
                 let cell = self.cells.iter().find(|c| c.area.contains(p))?;
                 let up = match delta {
                     mouse::ScrollDelta::Lines { y, .. } => *y,
@@ -1902,7 +2159,7 @@ impl canvas::Program<Message> for Gui {
             let p = Point::new((p.x - offset.x) / k, (p.y - offset.y) / k);
             keys.contains(p)
                 || (!self.state.on_stage
-                    && (STAGE.contains(p) || (self.state.rack.is_some() && SWAP.contains(p)) || SLOT.contains(p) || self.cells.iter().any(|c| c.area.contains(p))))
+                    && (STAGE.contains(p) || (self.state.rack.is_some() && SWAP.contains(p)) || SLOT.contains(p) || OPEN.contains(p) || (self.state.player.song().is_some() && [PLAY, TAPE, PACE, PART].iter().any(|r| r.contains(p))) || (inputs::available() && MIDI.contains(p)) || self.cells.iter().any(|c| c.area.contains(p))))
         });
         if over { mouse::Interaction::Pointer } else { mouse::Interaction::default() }
     }

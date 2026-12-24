@@ -12,6 +12,11 @@ fn render<I: Instrument>(preset: &str, score: &str, out: &str) {
             unsafe { ptr._internal_set_normalized_value(ptr.preview_normalized(*v)) };
         }
     }
+    let changes = std::env::var("SET").unwrap_or_default();
+    for (name, value) in changes.split(',').filter_map(|c| c.split_once('=')) {
+        let (_, ptr, _) = params.param_map().into_iter().find(|(id, ..)| id == name).unwrap_or_else(|| panic!("no setting {name}"));
+        unsafe { ptr._internal_set_normalized_value(ptr.preview_normalized(value.parse().unwrap())) };
+    }
     let mut engine = I::create(RATE, &params);
     engine.update(&params);
     let mut file = std::io::BufWriter::new(std::fs::File::create(out).unwrap());
@@ -35,6 +40,7 @@ fn render<I: Instrument>(preset: &str, score: &str, out: &str) {
             "on" => engine.note_on(0, number(2) as u8, number(3)),
             "off" => engine.note_off(0, number(2) as u8),
             "cc" => engine.control(0, number(2) as u8, number(3)),
+            "touch" => engine.pressure(0, None, number(2)),
             "reset" => engine.reset(),
             _ => {}
         }

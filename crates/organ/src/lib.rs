@@ -488,7 +488,6 @@ impl Instrument for Organ {
                 ("po_gt", 1.0),
                 ("chiff", 1.8),
                 ("decay", 1.6),
-                ("tuning", 415.0),
                 ("temperament", 2.0),
                 ("gain", 0.7),
             ],

@@ -1,5 +1,8 @@
 pub mod audit;
 mod backdrop;
+mod inputs;
+mod player;
+mod song;
 pub mod params;
 pub mod rack;
 mod shelf;
@@ -7,6 +10,7 @@ mod stage;
 mod standalone;
 mod ui;
 
+pub use player::is_song;
 pub use nice_plug;
 pub use standalone::{run, run_with};
 
@@ -30,6 +34,8 @@ pub enum Scene {
     Screen,
     Holes,
 }
+
+pub(crate) const DRUMS: &str = "Drums";
 
 pub const TRACE: usize = 256;
 pub const LANES: usize = 3;
@@ -105,6 +111,9 @@ pub trait Instrument: Send + Sized + 'static {
         0.0
     }
     fn voices(&self) -> usize;
+    fn range(&self) -> Option<(u8, u8)> {
+        None
+    }
     fn traces(&self) -> &[[f32; TRACE]] {
         &[]
     }
@@ -131,6 +140,7 @@ pub(crate) struct Shared {
     manual: AtomicU8,
     peak: [AtomicU32; 2],
     voices: AtomicU32,
+    range: AtomicU32,
     last_cc: AtomicU32,
     preset: AtomicI32,
     moved: [AtomicU64; 4],
@@ -204,10 +214,16 @@ impl Shared {
             manual: AtomicU8::new(0),
             peak: [AtomicU32::new(0), AtomicU32::new(0)],
             voices: AtomicU32::new(0),
+            range: AtomicU32::new(0),
             last_cc: AtomicU32::new(u32::MAX),
             preset: AtomicI32::new(0),
             moved: std::array::from_fn(|_| AtomicU64::new(0)),
         }
+    }
+
+    pub fn range(&self) -> Option<(u8, u8)> {
+        let raw = self.range.load(Relaxed);
+        (raw > 0).then_some((raw as u8, (raw >> 8) as u8))
     }
 
     fn mark(&self, param: usize) {
@@ -234,6 +250,8 @@ pub struct Shell<I: Instrument> {
     sample_rate: f32,
     peak: [f32; 2],
     since_glow: usize,
+    deck: Option<player::Deck>,
+    remote: Arc<player::Remote>,
 }
 
 impl<I: Instrument> Default for Shell<I> {
@@ -260,7 +278,11 @@ impl<I: Instrument> Default for Shell<I> {
                     .collect()
             })
             .collect();
+        let remote = Arc::new(player::Remote::default());
+        remote.for_drums(I::layout().title == DRUMS);
         Self {
+            deck: Some(player::Deck::new(remote.clone())),
+            remote,
             params,
             map,
             controls,
@@ -498,6 +520,8 @@ impl<I: Instrument> rack::Slot for Shell<I> {
                 self.peak[side] *= fall;
             }
             self.shared.voices.store(engine.voices() as u32, Relaxed);
+            let range = engine.range().map_or(0, |(low, high)| low as u32 | (high as u32) << 8);
+            self.shared.range.store(range, Relaxed);
             self.since_glow = 0;
             self.notifier.notify();
         }
@@ -552,7 +576,7 @@ impl<I: Instrument> Plugin for Shell<I> {
     }
 
     fn editor(&mut self, _executor: AsyncExecutor<Self>) -> Option<Self::Editor> {
-        let state = ui::EditorState::new(self.params.clone(), rack::Slot::face(self), None);
+        let state = ui::EditorState::new(self.params.clone(), rack::Slot::face(self), None, self.remote.clone());
         open(I::NAME, self.editor.clone(), self.notifier.clone(), state)
     }
 
@@ -563,6 +587,7 @@ impl<I: Instrument> Plugin for Shell<I> {
         _context: &mut impl ActivateContext<Self>,
     ) -> bool {
         rack::Slot::start(self, config.sample_rate);
+        self.remote.begin();
         true
     }
 
@@ -576,7 +601,11 @@ impl<I: Instrument> Plugin for Shell<I> {
         _aux: &mut AuxiliaryBuffers,
         context: &mut impl ProcessContext<Self>,
     ) -> ProcessStatus {
-        rack::Slot::turn(self, buffer.as_slice(), &mut || context.next_event());
+        let Some(mut deck) = self.deck.take() else { return ProcessStatus::KeepAlive };
+        deck.advance(buffer.samples(), self.sample_rate);
+        let mut held = None;
+        rack::Slot::turn(self, buffer.as_slice(), &mut || deck.merge(&mut held, &mut || context.next_event()));
+        self.deck = Some(deck);
         ProcessStatus::KeepAlive
     }
 }

@@ -81,9 +81,9 @@ fn main() {
     match args.get(1).map(String::as_str) {
         Some("--install") => return println!("{}", report(install())),
         Some("--version") => return println!("zestkeys {}", env!("CARGO_PKG_VERSION")),
-        Some(name) if !name.starts_with('-') => {
+        Some(name) if !name.starts_with('-') && !zestkeys_shell::is_song(name) => {
             let Some(at) = NAMES.iter().position(|n| n.eq_ignore_ascii_case(name)) else {
-                eprintln!("usage: zestkeys [{}|--install|--version]", NAMES.join("|"));
+                eprintln!("usage: zestkeys [{}] [song.mid] | --install | --version", NAMES.join("|"));
                 std::process::exit(2);
             };
             rack::open_on(at);

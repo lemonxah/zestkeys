@@ -10,11 +10,11 @@ const VOICES: usize = 12;
 const SINGERS: usize = 4;
 const POLES: usize = 6;
 const CONTROL: usize = 16;
+const SHUT: f32 = 0.055;
 
 type Tract = [f32; 3];
 
 const OO: Tract = [310.0, 870.0, 2240.0];
-const OH: Tract = [500.0, 900.0, 2400.0];
 const AH: Tract = [740.0, 1120.0, 2500.0];
 const UH: Tract = [630.0, 1200.0, 2400.0];
 const AE: Tract = [680.0, 1700.0, 2450.0];
@@ -71,15 +71,15 @@ const SYLLABLES: [Syllable; 16] = [
     say(Start::Nasal, NOSE, [OO, OO], 0.2, 0.0, End::Fade),
     say(Start::Stop, LIPS, [AH, AH], 0.3, 0.0, End::Fade),
     say(Start::Glide, ROUND, [AH, UH], 0.4, 0.0, End::Fade),
-    say(Start::Stop, TONGUE, [OO, EE], 0.05, 0.0, End::Fade),
+    say(Start::Glide, ROUND, [EE, EE], 0.05, 0.0, End::Fade),
     say(Start::Hush, BACK, [OO, OO], 0.2, 0.0, End::Fade),
     say(Start::Stop, TONGUE, [OO, OO], 0.2, 0.17, End::Shut),
-    say(Start::Stop, TONGUE, [AE, AH], 0.08, 0.15, End::Shut),
-    say(Start::Stop, LIPS, [AE, AE], 0.1, 0.15, End::Shut),
-    say(Start::Hiss, BACK, [IH, EE], 0.03, 0.15, End::Shut),
-    say(Start::Buzz, TONGUE, [AE, AE], 0.1, 0.16, End::Shut),
-    say(Start::Glide, ROUND, [AH, OO], 0.10, 0.32, End::Fade),
-    say(Start::Stop, LIPS, [AH, OH], 0.06, 0.14, End::Shut),
+    say(Start::Stop, TONGUE, [AE, AE], 0.1, 0.20, End::Shut),
+    say(Start::Stop, LIPS, [AE, AE], 0.1, 0.20, End::Shut),
+    say(Start::Hiss, BACK, [IH, EE], 0.05, 0.20, End::Shut),
+    say(Start::Buzz, TONGUE, [AE, AE], 0.1, 0.21, End::Shut),
+    say(Start::Glide, ROUND, [AH, OO], 0.20, 0.42, End::Fade),
+    say(Start::Stop, LIPS, [AH, AH], 0.06, 0.19, End::Shut),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -108,6 +108,7 @@ fn words(style: Style) -> [&'static [usize]; 3] {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settings {
     pub style: Style,
+    pub octave: i8,
     pub gain: f32,
     pub tuning: f32,
     pub hard: f32,
@@ -131,11 +132,12 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             style: Style::Scat,
+            octave: -1,
             gain: 1.0,
             tuning: 440.0,
             hard: 0.72,
             punch: 0.6,
-            size: 0.5,
+            size: 0.65,
             singers: 1,
             spread: 0.4,
             vibrato: 0.4,
@@ -389,8 +391,9 @@ impl Engine {
             v.age += dt;
             let brisk = if v.hard { 0.6 } else if v.linked { 1.5 } else { 1.0 };
             let opening = match w.start {
-                Start::Stop | Start::Buzz => 0.014,
-                Start::Glide => 0.03,
+                Start::Stop => 0.026,
+                Start::Buzz => 0.030,
+                Start::Glide => 0.045,
                 Start::Nasal => 0.05,
                 Start::Hiss => 0.075,
                 Start::Hush => 0.06,
@@ -407,7 +410,7 @@ impl Engine {
             let turning = (sung / w.turn.max(0.02)).clamp(0.0, 1.0);
             let turning = turning * turning * (3.0 - 2.0 * turning);
             let closing = v.ending >= 0.0 && w.end != End::Fade;
-            let shut = if w.vowels[0] == AE && w.place == LIPS { LIPS } else { TONGUE };
+            let shut = if w.place == LIPS { LIPS } else { TONGUE };
             let speed = if sung < 0.0 {
                 0.006
             } else if closing {
@@ -415,7 +418,7 @@ impl Engine {
             } else {
                 match w.start {
                     Start::Glide => 0.045 * brisk,
-                    _ => 0.018 * brisk,
+                    _ => 0.026 * brisk,
                 }
             };
             let ease = 1.0 - (-dt / speed).exp();
@@ -430,9 +433,9 @@ impl Engine {
                 };
                 v.tract[i] += (aim - v.tract[i]) * ease;
             }
-            let height = (v.key as f32 - 50.0) / 46.0;
+            let note = v.key as f32 + 12.0 * cfg.octave as f32;
+            let height = (note - 50.0) / 46.0;
             let scale = (1.18 - 0.36 * cfg.size) * (1.0 + 0.16 * height.clamp(-0.3, 1.0));
-            let note = v.key as f32;
             let scoop = cfg.scoop * if v.hard { 2.6 } else if v.linked { 1.4 } else { 0.8 };
             let rise = -scoop * (-(v.age) / if v.hard { 0.028 } else { 0.055 }).exp();
             let fall = if v.hard && v.ending >= 0.0 { -7.0 * cfg.scoop * v.ending } else { 0.0 };
@@ -461,7 +464,7 @@ impl Engine {
             let bloom = if v.hard { 1.0 } else { 0.55 + 0.45 * (sung / 0.12).clamp(0.0, 1.0) };
             let voiced = if sung < 0.0 {
                 match w.start {
-                    Start::Stop => 0.12,
+                    Start::Stop => 0.22,
                     Start::Glide => 0.55,
                     Start::Nasal => 0.45,
                     Start::Buzz => 0.35,
@@ -493,8 +496,10 @@ impl Engine {
             } else {
                 0.0
             };
-            v.noise_aim = hiss * body * out;
+            let snap = w.end == End::Shut && (SHUT..SHUT + 0.016).contains(&v.ending);
+            v.noise_aim = if snap { (0.45 + 0.5 * cfg.punch) * body } else { hiss * body * out };
             let place = match w.start {
+                _ if snap => if shut == LIPS { 1100.0 } else { 4200.0 },
                 Start::Hiss if sung < 0.0 => 6200.0,
                 Start::Buzz => 5600.0,
                 Start::Hush => 2900.0,
@@ -507,7 +512,7 @@ impl Engine {
             let cutoff = 700.0 * 14.0f32.powf((0.55 * press + 0.75 * cfg.bright).min(1.1));
             v.dull = 1.0 - (-TAU * cutoff / sr).exp();
             v.open = 0.78 - 0.34 * press;
-            if v.ending >= 0.0 && out < 1.0e-3 {
+            if v.ending >= 0.0 && out < 1.0e-3 && (w.end != End::Shut || v.ending > SHUT + 0.03) {
                 v.on = false;
                 v.held = false;
             }

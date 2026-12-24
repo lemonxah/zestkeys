@@ -82,11 +82,17 @@ Click the preset name for the full list. To keep your own settings, open the lis
 
 They are small text files in `~/.config/zestkeys/presets`, so you can copy or share them.
 
+## Play a MIDI file
+
+Every instrument can play MIDI files, in the standalone programs and in your DAW. Press **Open MIDI file** under the keyboard. You can pause with the space bar, click the bar to jump, and change the speed. In a file with several parts, click **All parts** to choose the one this instrument plays. Drum parts go to the drum kit, and the other instruments leave them out.
+
+A file on the command line starts playing at once: `zestkeys piano song.mid`.
+
 ## Connect a keyboard
 
-The standalone programs find every hardware MIDI input and your main output on their own. They are JACK clients, so with PipeWire they appear in any patchbay: qpwgraph, Helvum, ZestBay.
+The standalone programs connect to every MIDI device and to your main output on their own, including devices you plug in later. Press **MIDI inputs** at the top to switch a device off. Each program remembers the ones you switched off.
 
-If your patchbay only allows links it already knows, it may remove the automatic connection straight away. Connect your keyboard to the instrument there once, and it will be remembered. While ZestBay is running, ZestKeys leaves all MIDI connections to it.
+They are JACK clients, so with PipeWire they appear in any patchbay: qpwgraph, Helvum, ZestBay. If your patchbay only allows links it already knows, it may remove the automatic connection straight away. Connect your keyboard to the instrument there once, and it will be remembered.
 
 Set `ZESTKEYS_NO_CONNECT=1` to start with nothing connected.
 
@@ -96,6 +102,18 @@ Set `ZESTKEYS_NO_CONNECT=1` to start with nothing connected.
 | Mod wheel | Vibrato, brightness, or the rotary speaker on the drawbar organ |
 | Sustain | Every instrument that can hold a note, with half-pedalling on the piano. The pipe organ and drums ignore it |
 | Sostenuto, soft | On the piano |
+
+## Vibrato on the strings
+
+Short notes are played straight. Hold a note for about a third of a second and the vibrato grows in, as a player would do it. **Depth**, **Rate** and **Delay** set how it sounds and how long it waits. To lead it yourself:
+
+| You do | You hear |
+| --- | --- |
+| Push the mod wheel | Vibrato at once, as deep as the wheel. Back at zero, the note stays straight until its end |
+| Press firmly into a held key | Extra vibrato, on keyboards with aftertouch |
+| Turn off **On held notes** | No vibrato of its own, only the wheel and key pressure |
+
+MIDI files work the same way: the mod wheel (CC 1) and channel pressure in the file lead the vibrato.
 
 ## Playing the guitar
 

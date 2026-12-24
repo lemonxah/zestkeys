@@ -56,8 +56,9 @@ pub fn fundamental(midi: usize, a4: f64, size: f64) -> f64 {
             stretch -= octave_stretch(m as f64 + 0.5, size) / 12.0;
         }
     }
-    let extra = curve(&tone::STRETCH, midi as f64) / 1200.0;
-    a4 * (((midi as f64 - 69.0) / 12.0 + extra) * 2.0f64.ln() + stretch).exp()
+    let cents = curve(&tone::STRETCH, midi as f64) + stretch * 1200.0 / 2.0f64.ln();
+    let cents = if cents > 15.0 { 15.0 + 16.0 * ((cents - 15.0) / 16.0).tanh() } else { cents };
+    a4 * 2.0f64.powf((midi as f64 - 69.0) / 12.0 + cents / 1200.0)
 }
 
 struct Hammer {

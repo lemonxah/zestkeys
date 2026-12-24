@@ -52,6 +52,9 @@ pub struct Shape {
     pub air_level: f64,
     pub distance: f64,
     pub curve: &'static [(f64, f64)],
+    pub around: &'static [f64],
+    pub passes: usize,
+    pub most: Option<f64>,
 }
 
 pub struct Body {
@@ -101,7 +104,7 @@ impl Body {
             let (sm, sn, sf) = if air { (1.0, 1.0, first) } else { (m, n, f) };
             let (x, y) = shape.bridge;
             let drive = (sm * PI * x).sin() * (sn * PI * y).sin();
-            let level = TAU * sf * dt * if air { shape.air_level } else { 1.0 };
+            let level = TAU * sf * dt * if air { -shape.air_level } else { 1.0 };
             body.gin[c][0].0[l] = (drive * level) as f32;
             for side in 0..2 {
                 let offset = (side as f64 - 0.5) * (0.35 + 0.5 * shape.distance);
@@ -115,19 +118,24 @@ impl Body {
             freqs.push(f);
             decays.push(decay);
         }
-        for _ in 0..3 {
-            body.match_curve(&freqs, &decays, dt, shape.curve);
+        for _ in 0..shape.passes {
+            body.match_curve(&freqs, &decays, dt, &shape, shape.around, None);
+        }
+        if let Some(most) = shape.most {
+            for _ in 0..6 {
+                body.match_curve(&freqs, &decays, dt, &shape, &[0.997, 1.003], Some(most));
+            }
         }
         body
     }
 
-    fn match_curve(&mut self, freqs: &[f64], decays: &[f64], dt: f64, target: &[(f64, f64)]) {
-        let points: Vec<(f64, f64)> = target.iter().map(|(f, db)| (f.log2(), *db)).collect();
+    fn match_curve(&mut self, freqs: &[f64], decays: &[f64], dt: f64, shape: &Shape, around: &[f64], most: Option<f64>) {
+        let points: Vec<(f64, f64)> = shape.curve.iter().map(|(f, db)| (f.log2(), *db)).collect();
         let fixes: Vec<f64> = freqs
             .iter()
             .map(|f| {
                 let mut power = 1.0e-12;
-                for shift in [0.965, 0.988, 1.012, 1.036] {
+                for shift in around {
                     let at = f * shift;
                     let mut sums = [C::default(); 2];
                     for (k, own) in freqs.iter().enumerate() {
@@ -139,10 +147,12 @@ impl Body {
                             *sum = *sum + h * C(o[side * 2].0[l] as f64, o[side * 2 + 1].0[l] as f64);
                         }
                     }
-                    power += (sums[0].abs().powi(2) + sums[1].abs().powi(2)) / 8.0;
+                    power += (sums[0].abs().powi(2) + sums[1].abs().powi(2)) / (2 * around.len()) as f64;
                 }
                 let want = curve(&points, f.log2());
-                10.0f64.powf(((want - 10.0 * power.log10()) * 0.6).clamp(-60.0, 60.0) / 20.0)
+                let gap = want - 10.0 * power.log10();
+                let gap = most.map_or(gap, |most| (gap + most).min(0.0));
+                10.0f64.powf((gap * 0.6).clamp(-60.0, 60.0) / 20.0)
             })
             .collect();
         for (k, fix) in fixes.iter().enumerate() {

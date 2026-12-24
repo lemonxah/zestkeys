@@ -13,52 +13,107 @@ const LINE: usize = 8192;
 const OVER: usize = 2;
 const STICK: f32 = 0.8;
 const SLIDE: f32 = 0.3;
-const OUTPUT: f32 = 0.85;
+const OUTPUT: f32 = 0.98;
 const SLIP_SPEED: f32 = 0.12;
-const START: f32 = 0.1;
+const START: f32 = 0.2;
+const AGREE: f32 = 0.06;
+const DEEP: f32 = 0.2;
+const EASE_FROM: f32 = 70.0;
+const EASE: f32 = 0.6;
+const SCALE: f32 = 0.5;
+const VIBRATO: f32 = 0.60;
+const BLOOM: f32 = 0.45;
+const UNEVEN: f32 = 0.09;
+const KEEN: f32 = 0.7;
+const HISS: f32 = 0.12;
+const SHADE: f32 = 1.5;
+const THROB: f32 = 0.10;
 
+const AROUND: &[f64] = &[0.875, 0.905, 0.935, 0.96, 0.985, 1.015, 1.045, 1.075, 1.11, 1.145];
 const SMALL: &[(f64, f64)] = &[
-    (150.0, -14.0),
-    (270.0, -2.0),
-    (450.0, 0.0),
-    (900.0, -1.0),
-    (1500.0, -2.0),
-    (2500.0, 4.0),
-    (3600.0, 1.0),
-    (5000.0, -8.0),
-    (9000.0, -22.0),
+    (195.0, -16.0),
+    (257.0, -2.0),
+    (330.0, 0.0),
+    (420.0, 0.5),
+    (520.0, -1.5),
+    (650.0, -1.5),
+    (820.0, 1.0),
+    (1030.0, 1.0),
+    (1300.0, -1.0),
+    (1630.0, 0.0),
+    (2060.0, 1.5),
+    (2590.0, 0.0),
+    (3270.0, -4.0),
+    (4100.0, -4.5),
+    (5200.0, -11.0),
+    (6500.0, -17.0),
+    (8200.0, -22.0),
+    (10400.0, -25.0),
 ];
 const MIDDLE: &[(f64, f64)] = &[
-    (110.0, -13.0),
-    (215.0, -1.0),
-    (350.0, 0.0),
-    (720.0, 0.0),
-    (1200.0, -2.0),
-    (2000.0, 2.0),
-    (3000.0, -1.0),
-    (4500.0, -10.0),
-    (9000.0, -25.0),
+    (136.0, -24.0),
+    (171.0, -16.0),
+    (216.0, -2.0),
+    (272.0, -1.0),
+    (343.0, 4.0),
+    (432.0, 2.0),
+    (544.0, -1.0),
+    (686.0, 4.0),
+    (864.0, 3.0),
+    (1089.0, 3.0),
+    (1372.0, 6.0),
+    (1728.0, 5.0),
+    (2177.0, 6.5),
+    (2743.0, 1.0),
+    (3456.0, -3.0),
+    (4354.0, -9.0),
+    (5486.0, -16.0),
+    (6912.0, -23.0),
+    (8709.0, -27.0),
 ];
 const LARGE: &[(f64, f64)] = &[
-    (55.0, -10.0),
-    (100.0, 0.0),
-    (200.0, 1.0),
-    (400.0, 0.0),
-    (800.0, -3.0),
-    (1500.0, 0.0),
-    (2300.0, 0.0),
-    (4000.0, -9.0),
-    (8000.0, -24.0),
+    (68.0, -14.0),
+    (86.0, -6.0),
+    (108.0, -2.0),
+    (136.0, -1.0),
+    (171.0, 1.0),
+    (216.0, 3.0),
+    (300.0, 0.0),
+    (432.0, 4.0),
+    (600.0, 2.5),
+    (864.0, 5.0),
+    (1089.0, 3.0),
+    (1372.0, 3.0),
+    (1728.0, 6.0),
+    (2177.0, 4.0),
+    (2743.0, 0.0),
+    (3456.0, -6.0),
+    (4354.0, -11.0),
+    (5486.0, -15.0),
+    (6912.0, -17.0),
+    (8709.0, -20.0),
 ];
 const HUGE: &[(f64, f64)] = &[
-    (35.0, -8.0),
-    (62.0, 0.0),
-    (130.0, 1.0),
-    (300.0, 0.0),
-    (700.0, -4.0),
-    (1300.0, -3.0),
-    (2500.0, -10.0),
-    (6000.0, -26.0),
+    (43.0, -14.0),
+    (54.0, -5.0),
+    (68.0, 0.0),
+    (86.0, 0.0),
+    (109.0, 3.0),
+    (137.0, 0.0),
+    (172.0, -1.0),
+    (217.0, -1.0),
+    (274.0, -7.0),
+    (345.0, -7.0),
+    (434.0, -6.0),
+    (547.0, -10.0),
+    (689.0, -13.0),
+    (869.0, -11.0),
+    (1094.0, -12.0),
+    (1379.0, -12.0),
+    (1737.0, -12.0),
+    (2189.0, -18.0),
+    (2758.0, -24.0),
+    (5000.0, -29.0),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -82,6 +137,15 @@ impl Model {
         }
     }
 
+    fn edge(self) -> (f32, f32, f32) {
+        match self {
+            Model::Violin => (69.0, 3.6, 1800.0),
+            Model::Viola => (62.0, 0.9, 1400.0),
+            Model::Cello => (52.0, 1.3, 950.0),
+            Model::Bass => (40.0, 0.8, 700.0),
+        }
+    }
+
     fn shape(self, distance: f64) -> Shape {
         let base = Shape {
             width: 0.20,
@@ -89,12 +153,15 @@ impl Model {
             stiffness: 3.1,
             edge: 425.0,
             drag: 32.0,
-            loss: 0.020,
+            loss: 0.014,
             bridge: (0.42, 0.47),
             air: 275.0,
             air_level: 1.5,
             distance,
             curve: SMALL,
+            around: AROUND,
+            passes: 10,
+            most: Some(1.5),
         };
         match self {
             Model::Violin => base,
@@ -147,6 +214,7 @@ pub struct Settings {
     pub vibrato: f32,
     pub vibrato_rate: f32,
     pub vibrato_delay: f32,
+    pub vibrato_held: bool,
     pub glide: f32,
     pub players: u8,
     pub spread: f32,
@@ -166,14 +234,15 @@ impl Default for Settings {
             gain: 1.0,
             tuning: 440.0,
             pressure: 0.4,
-            position: 0.45,
+            position: 0.25,
             attack: 0.06,
             release: 0.16,
             dynamics: 0.6,
             grain: 0.5,
             vibrato: 0.4,
             vibrato_rate: 5.6,
-            vibrato_delay: 0.28,
+            vibrato_delay: 0.35,
+            vibrato_held: true,
             glide: 0.07,
             players: 1,
             spread: 0.5,
@@ -238,6 +307,12 @@ struct Player {
     phase: f32,
     rate: f32,
     drift: f32,
+    hand: f32,
+    arm: f32,
+    hiss: [f32; 2],
+    dull: f32,
+    shake: f32,
+    led: bool,
     pan: f32,
     pluck: f32,
     level: f32,
@@ -248,7 +323,7 @@ impl Player {
         let share = to_bridge / total;
         let height = self.speed / share;
         let wave = |ago: f32| height * ((share + 0.02 - ago / total).rem_euclid(1.0) - 0.5);
-        for ago in 0..(total as usize + 8).min(LINE) {
+        for ago in 0..(2 * total as usize + 8).min(LINE) {
             let at = (self.bridge.at + LINE - ago) & (LINE - 1);
             self.bridge.data[at] = wave(ago as f32 + 1.0);
             let at = (self.nut.at + LINE - ago) & (LINE - 1);
@@ -314,6 +389,12 @@ impl Engine {
                     phase: 0.0,
                     rate: 1.0,
                     drift: 0.0,
+                    hand: 0.0,
+                    arm: 0.0,
+                    hiss: [0.0; 2],
+                    dull: 0.0,
+                    shake: 0.0,
+                    led: false,
                     pan: 0.0,
                     pluck: 0.0,
                     level: 0.0,
@@ -337,6 +418,15 @@ impl Engine {
             air,
             gain: settings.gain,
             wet: settings.room,
+        }
+    }
+
+    pub fn range(&self) -> (u8, u8) {
+        match self.settings.model {
+            Model::Violin => (55, 103),
+            Model::Viola => (48, 91),
+            Model::Cello => (36, 84),
+            Model::Bass => (28, 67),
         }
     }
 
@@ -375,6 +465,7 @@ impl Engine {
                 p.target = key as f32;
                 p.velocity = p.velocity * 0.5 + velocity * 0.5;
                 p.age = p.age.min(0.1);
+                p.led = self.wheel > 0.0;
                 moved = true;
             }
             if moved {
@@ -417,6 +508,12 @@ impl Engine {
             p.phase = self.noise.bipolar() as f32 * 0.5 + 0.5;
             p.rate = 1.0 + 0.12 * loose * self.noise.bipolar() as f32;
             p.drift = 0.0;
+            p.hand = self.noise.gauss() as f32 * 0.7;
+            p.arm = self.noise.gauss() as f32 * 0.7;
+            p.hiss = [0.0; 2];
+            p.dull = 0.0;
+            p.shake = 0.0;
+            p.led = self.wheel > 0.0;
             p.pan = if count == 1 { 0.0 } else { 2.0 * i as f32 / (count - 1) as f32 - 1.0 };
             p.pluck = if cfg.plucked { 1.0 } else { 0.0 };
             p.level = 0.0;
@@ -450,6 +547,11 @@ impl Engine {
 
     pub fn mod_wheel(&mut self, value: f32) {
         self.wheel = value;
+        if value > 0.0 {
+            for p in &mut self.players {
+                p.led = true;
+            }
+        }
     }
 
     pub fn set_expression(&mut self, value: f32) {
@@ -502,9 +604,12 @@ impl Engine {
         let mut mix = [0.0f32; BLOCK];
         let mut wide = [[0.0f32; BLOCK]; 2];
         let beta = 0.055 + 0.15 * cfg.position;
-        let force = (cfg.pressure + 0.4 * self.touch).clamp(0.0, 1.0);
+        let force = (cfg.pressure + 0.06 * self.touch).clamp(0.0, 1.0);
         let press = 0.22 + 0.55 * force;
-        let depth = (cfg.vibrato + self.wheel).min(1.6) * 0.32;
+        let lean = ((self.touch - 0.3) / 0.7).max(0.0) * 0.5;
+        let follow = 1.0 - (-dt / 0.06).exp();
+        let lowest = cfg.model.open()[0] as f32;
+        let (from, keen, corner) = cfg.model.edge();
         let share = 1.0 / (cfg.players.max(1) as f32).sqrt();
         for p in self.players.iter_mut().filter(|p| p.active) {
             if p.wait > 0.0 {
@@ -515,47 +620,68 @@ impl Engine {
             let bowing = (p.held || self.pedal) && !cfg.plucked;
             let slide = 1.0 - (-dt / (cfg.glide * 0.35).max(0.002)).exp();
             p.pitch += (p.target - p.pitch) * slide;
-            p.phase = (p.phase + cfg.vibrato_rate * p.rate * dt).fract();
+            let waver = |x: f32, pace: f32, push: f32| (x - x * pace * dt + push * (2.0 * pace * dt).sqrt()).clamp(-2.0, 2.0);
+            p.hand = waver(p.hand, 2.5, self.noise.gauss() as f32);
+            p.arm = waver(p.arm, 4.0, self.noise.gauss() as f32);
+            p.phase = (p.phase + cfg.vibrato_rate * p.rate * (1.0 + 0.05 * p.hand) * dt).fract();
             p.drift += -p.drift * dt * 4.0 + self.noise.bipolar() as f32 * dt.sqrt() * 0.12;
-            let grow = ((p.age - cfg.vibrato_delay) / 0.35).clamp(0.0, 1.0);
-            let sway = (p.phase * TAU).sin() - 0.35;
+            let grow = ((p.age - cfg.vibrato_delay) / BLOOM).clamp(0.0, 1.0);
+            let grown = if cfg.vibrato_held { cfg.vibrato * grow * grow * (3.0 - 2.0 * grow) } else { 0.0 };
+            let wanted = if p.led { self.wheel * 0.75 } else { grown }.max(lean) * VIBRATO;
+            p.shake += (wanted - p.shake) * follow;
+            let sway = (p.phase * TAU).sin();
+            let throb = 1.0 + THROB * (p.shake * 5.0).min(1.5) * (p.phase * TAU).cos();
             let note = p.pitch
                 + self.bend
                 + p.cents * 0.01
                 + p.drift * 0.03
-                + depth * grow * grow * sway;
+                + p.shake * ((p.pitch - 20.0) / 10.0).clamp(0.0, 1.0) * (1.0 + 0.22 * p.hand) * sway;
             let freq = cfg.tuning * 2.0f32.powf((note - 69.0) / 12.0);
             let hard = 10.0f32.powf((p.velocity - 1.0) * (6.0 + 26.0 * cfg.dynamics) / 20.0);
-            let swell = 0.82 + 0.18 * (p.age / 0.35).min(1.0) + 0.06 * p.drift;
-            p.wanted = if bowing { 0.30 * hard * self.expression.max(0.02) * swell } else { 0.0 };
+            let hard = hard * (1.0 - 0.4 * ((28.0 - p.pitch) / 7.0).clamp(0.0, 1.0));
+            let swell = 0.82 + 0.18 * (p.age / 0.35).min(1.0) + 0.06 * p.drift + UNEVEN * p.arm;
+            p.wanted = if bowing { 0.30 * hard * self.expression.max(0.02) * swell * throb * (1.0 + 0.35 * self.touch) } else { 0.0 };
             let time = if bowing { cfg.attack.max(0.004) } else { cfg.release.max(0.01) };
             let ease = 1.0 - (-(OVER as f32) * 0.5 / (time * rate * 0.6)).exp();
             let lift = 1.0 - (-(OVER as f32) * 0.5 / (0.035 * rate)).exp();
-            let cutoff = (1900.0 + 5200.0 * cfg.brightness) * (freq / 440.0).max(0.25).powf(0.3);
+            let cutoff = (1900.0 + 5200.0 * cfg.brightness) * (freq / 440.0).max(0.25).powf(0.3) * (freq / 440.0).max(1.0).powf(KEEN);
+            let cutoff = if cfg.plucked { cutoff.max(freq * 6.0) } else { cutoff };
             let pole = (-TAU * cutoff / rate).exp();
             let lag = {
                 let w = TAU * freq / rate;
                 (pole * w.sin()).atan2(1.0 - pole * w.cos()) / w
             };
-            let total = rate / freq - lag + 0.45;
-            let to_bridge = (total * beta).max(1.5);
+            let total = rate / freq - lag + if cfg.plucked { 0.0 } else { 0.15 };
+            let beta = beta * (1.0 + 0.07 * p.arm * ((104.0 - p.pitch) / 12.0).clamp(0.0, 1.0)) * (1.0 - 0.15 * ((p.pitch - 69.0) / 15.0).clamp(0.0, 1.0));
+            let to_bridge = (total * (beta + 0.05 * ((p.pitch - 97.0) / 5.0).clamp(0.0, 1.0))).max(1.5);
             let to_nut = (total - to_bridge).max(1.5);
             let ringing = p.held || self.pedal;
             let seconds = if ringing { 0.5 + 3.5 * cfg.ring } else { 0.12 + 0.5 * cfg.ring };
             let keep = 10.0f32.powf(-3.0 / (seconds * freq)).min(0.9995);
             let grit = 0.10 * cfg.grain;
-            let bite = press * (1.0 + 0.9 * (-p.age / 0.05).exp());
             if std::mem::take(&mut p.fresh) && bowing {
                 p.speed = p.wanted * START;
                 p.swing(total, to_bridge);
             }
+            let slip_speed = SLIP_SPEED * (1.0 - SCALE + SCALE * (p.wanted / 0.30).clamp(0.02, 1.2));
+            let high = ((p.pitch - EASE_FROM) / 12.0).max(0.0);
+            let press = press * 2.0f32.powf(-high * EASE);
+            let bite = press * (1.0 + 0.9 * (-p.age / 0.05).exp());
+            let agree = AGREE + 0.03 * ((p.pitch - 94.0) / 6.0).clamp(0.0, 1.0) + 0.25 * ((p.pitch - 102.0) / 3.0).clamp(0.0, 1.0) + DEEP * ((48.0 - p.pitch) / 20.0).clamp(0.0, 1.0);
             let mut peak = 0.0f32;
+            let calm = 10.0f32.powf(-0.0075 * (p.pitch - lowest - 8.0).max(0.0));
+            let edge = if cfg.plucked { 0.0 } else { keen * ((p.pitch - from) / 11.0).clamp(0.0, 1.0) + (SHADE * (p.velocity - 0.65)).clamp(-0.6, 0.6) };
+            let round = 1.0 - (-TAU * corner / self.sample_rate).exp();
+            let scrape = if cfg.plucked { 0.0 } else { HISS * cfg.grain * share };
             for i in 0..n {
                 let mut sum = 0.0;
                 for _ in 0..OVER {
                     p.speed += (p.wanted - p.speed) * ease;
                     p.bow += ((bowing as u8 as f32) - p.bow) * lift;
-                    let from_bridge = p.bridge.tap(to_bridge);
+                    let mut from_bridge = p.bridge.tap(to_bridge);
+                    if p.bow > 1.0e-3 {
+                        from_bridge += agree * (p.bridge.tap(to_bridge + total) - from_bridge);
+                    }
                     let from_nut = p.nut.tap(to_nut);
                     p.low_b = from_bridge + (p.low_b - from_bridge) * pole;
                     let back = -p.low_b * keep;
@@ -573,9 +699,9 @@ impl Engine {
                         let gap = bow - history;
                         let d = gap.abs();
                         let base = d - weight * SLIDE;
-                        let half = base - SLIP_SPEED;
+                        let half = base - slip_speed;
                         let inside =
-                            half * half + 4.0 * SLIP_SPEED * (base - weight * (STICK - SLIDE));
+                            half * half + 4.0 * slip_speed * (base - weight * (STICK - SLIDE));
                         let slip = if inside > 0.0 { 0.5 * (half + inside.sqrt()) } else { -1.0 };
                         let loose = d > weight * STICK || (p.slipping && slip > 0.0);
                         push = if loose && slip > 0.0 { gap.signum() * (d - slip) } else { gap };
@@ -585,8 +711,14 @@ impl Engine {
                     p.nut.push(back + push);
                     sum += from_bridge;
                 }
-                let y = sum / OVER as f32 * beta * 5.0 * share;
+                let y = sum / OVER as f32 * beta * 5.0 * share * calm;
+                p.dull += round * (y - p.dull);
+                let y = y + edge * (y - p.dull);
                 peak = peak.max(y.abs());
+                let rub = self.noise.bipolar() as f32 * if p.slipping { 1.0 } else { 0.35 };
+                p.hiss[0] += 0.5 * (rub - p.hiss[0]);
+                p.hiss[1] += 0.12 * (p.hiss[0] - p.hiss[1]);
+                let y = y + (p.hiss[0] - p.hiss[1]) * p.speed * p.bow * scrape;
                 mix[i] += y;
                 wide[0][i] += y * p.pan;
             }
@@ -602,6 +734,7 @@ impl Engine {
             self.dc[0] += 0.002 * (*x - self.dc[0]);
             *x -= self.dc[0];
         }
+        if let Ok(p) = std::env::var("RAWSTR") { use std::io::Write; let mut f = std::fs::OpenOptions::new().append(true).create(true).open(p).unwrap(); for x in &mix[..n] { f.write_all(&x.to_le_bytes()).unwrap(); } }
         let which = Model::ALL.iter().position(|m| *m == cfg.model).unwrap_or(0);
         self.bodies[which].render(&mix[..n], &mut l[..n], &mut r[..n]);
         let glide = 1.0 - (-dt / 0.02).exp();
@@ -651,6 +784,50 @@ mod tests {
             near.map(alike).fold(-1.0, f32::max)
         };
         (best(period), best(period * 0.5))
+    }
+
+    fn play(engine: &mut Engine, seconds: f32) -> f32 {
+        let mut most = 0.0f32;
+        for _ in 0..(seconds * 48_000.0 / 64.0) as usize {
+            engine.render(&mut [0.0; 64], &mut [0.0; 64]);
+            most = engine.players.iter().filter(|p| p.held).map(|p| p.shake).fold(most, f32::max);
+        }
+        most
+    }
+
+    #[test]
+    fn vibrato_waits_for_held_notes() {
+        let mut engine = Engine::new(48_000.0, Settings::default());
+        for key in [69, 71, 72, 74] {
+            engine.note_on(key, 0.7);
+            assert!(play(&mut engine, 0.33) < 0.01);
+            engine.note_off(key);
+        }
+        engine.note_on(76, 0.7);
+        assert!(play(&mut engine, 1.2) > 0.2);
+        engine.set(Settings { vibrato_held: false, ..Settings::default() });
+        engine.note_off(76);
+        engine.note_on(77, 0.7);
+        assert!(play(&mut engine, 1.5) < 0.01);
+    }
+
+    #[test]
+    fn wheel_and_pressure_lead_the_vibrato() {
+        let mut engine = Engine::new(48_000.0, Settings::default());
+        engine.note_on(69, 0.7);
+        engine.mod_wheel(0.5);
+        assert!(play(&mut engine, 0.2) > 0.2);
+        engine.mod_wheel(0.0);
+        play(&mut engine, 0.5);
+        assert!(play(&mut engine, 1.5) < 0.01);
+        engine.aftertouch(0.25);
+        assert!(play(&mut engine, 0.5) < 0.01);
+        engine.aftertouch(1.0);
+        assert!(play(&mut engine, 0.3) > 0.2);
+        engine.aftertouch(0.0);
+        engine.note_off(69);
+        engine.note_on(72, 0.7);
+        assert!(play(&mut engine, 1.2) > 0.2);
     }
 
     #[test]

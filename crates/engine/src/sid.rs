@@ -795,8 +795,9 @@ impl Engine {
         let note = s.pitch + steps[beat % steps.len()] + vibrato + slide + self.bend + stack;
         let register = |note: f32| {
             let hz = cfg.tuning as f64 * 2.0f64.powf((note as f64 - 69.0) / 12.0);
-            (hz * 16_777_216.0 / CLOCK).round().clamp(0.0, 65535.0) as u32
+            (hz * 16_777_216.0 / CLOCK).round().clamp(0.0, 72_000.0) as u32
         };
+        let partner = [cfg.ratio, 12.0].map(|r| register(note + r)).into_iter().find(|step| *step < 65_535).unwrap_or(0);
         let noisy = s.frame < cfg.tick as u32;
         let turn = (time * cfg.sweep_rate + layer as f32 * 0.31).fract();
         let sweep = 4.0 * (turn - 0.5).abs() - 1.0;
@@ -813,7 +814,7 @@ impl Engine {
             let sway = if cfg.filter_lfo > 0.0 { 0.0 } else { 5.0 * cfg.sweep * sweep };
             v.step = register(note + cfg.ratio + sway);
         } else {
-            v.other_step = register(note + cfg.ratio);
+            v.other_step = partner;
         }
         v.gain = 1.0 - cfg.velocity * (1.0 - s.velocity);
         if !s.held && v.env.level == 0 {

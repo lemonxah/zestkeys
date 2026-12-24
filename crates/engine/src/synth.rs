@@ -180,6 +180,7 @@ struct Voice {
     b: [Osc; UNISON],
     sub: Osc,
     filters: [Ladder; 2],
+    slow: [f32; 2],
     g: [f32; 2],
     steps: [[f32; UNISON]; 2],
     level: f32,
@@ -238,6 +239,7 @@ impl Engine {
                         b: std::array::from_fn(|_| osc()),
                         sub: Osc::default(),
                         filters: [Ladder::default(); 2],
+                        slow: [0.0; 2],
                         g: [0.1; 2],
                         steps: [[0.01; UNISON]; 2],
                         level: 0.0,
@@ -286,6 +288,7 @@ impl Engine {
             v.amp = Adsr::default();
             v.env = Adsr::default();
             v.filters = [Ladder::default(); 2];
+            v.slow = [0.0; 2];
             v.held = false;
             v.level = 0.0;
         }
@@ -550,8 +553,8 @@ impl Engine {
                     let (sa, sb) = (v.steps[0][u], v.steps[1][u]);
                     let wrapped = v.a[u].advance(sa);
                     let first = v.a[u].read(cfg.wave_a, sa, width);
-                    let bent = sb * (1.0 + 6.0 * cfg.fm * cfg.fm * first);
-                    v.b[u].advance(bent.clamp(0.0, 0.45));
+                    let depth = (6.0 * cfg.fm * cfg.fm).min(((0.42 - 2.0 * sa) / sb - 1.0).max(0.0));
+                    v.b[u].advance((sb * (1.0 + depth * first)).clamp(-0.45, 0.45));
                     if cfg.sync && wrapped {
                         v.b[u].phase = v.a[u].phase * (sb / sa).min(8.0) % 1.0;
                     }
@@ -559,6 +562,13 @@ impl Engine {
                     let s = first * mix_a + second * mix_b;
                     x += s * (1.0 - pans[u]);
                     y += s * (1.0 + pans[u]);
+                }
+                if cfg.fm > 0.0 {
+                    let pace = (v.steps[0][0] * 2.2).min(0.5);
+                    for (slow, s) in v.slow.iter_mut().zip([&mut x, &mut y]) {
+                        *slow += (*s - *slow) * pace;
+                        *s -= *slow;
+                    }
                 }
                 let low = v.steps[0][0] * 0.5;
                 v.sub.advance(low);

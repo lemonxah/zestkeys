@@ -346,6 +346,9 @@ fn steel(distance: f64) -> Shape {
         air_level: 0.55,
         distance,
         curve: TOP,
+        around: &[0.965, 0.988, 1.012, 1.036],
+        passes: 3,
+        most: None,
     }
 }
 
@@ -362,6 +365,9 @@ fn nylon(distance: f64) -> Shape {
         air_level: 0.6,
         distance,
         curve: TOP,
+        around: &[0.965, 0.988, 1.012, 1.036],
+        passes: 3,
+        most: None,
     }
 }
 
@@ -450,6 +456,12 @@ impl Engine {
         }
         self.room.set_decay(0.4 + 2.2 * s.room);
         self.room.set_tone(5200.0);
+    }
+
+    pub fn range(&self) -> (u8, u8) {
+        let open = self.settings.open();
+        let top = open.iter().rev().find(|o| **o != NONE).copied().unwrap_or(open[0]);
+        (open[0], top + FRETS)
     }
 
     pub fn set(&mut self, settings: Settings) {
@@ -917,6 +929,7 @@ impl Engine {
     }
 
     fn strum(&mut self, up: bool, force: f32, mute: f32, strings: std::ops::Range<usize>) {
+        let strings = if self.shape[strings.clone()].iter().any(Option::is_some) { strings } else { 0..6 };
         let gap = self.settings.strum * 0.001 * if up { 0.8 } else { 1.0 };
         let count = self.shape[strings.clone()].iter().flatten().count();
         let mut nth = 0;
@@ -1151,7 +1164,7 @@ impl Engine {
         let wound = if bass {
             [1.5, 1.35, 1.2, 1.0, 0.9, 0.9][i]
         } else if i < 3 { 1.6 } else { 1.0 };
-        let b = stiff * wound * 2.0f64.powf(fret / 6.0);
+        let b = (stiff * wound * 2.0f64.powf(fret / 6.0)).min(0.01);
         let tired = 0.35 + 3.2 * (cfg.age as f64).powf(1.4);
         let register = log_curve(&[(23.0, 0.65), (40.0, 0.8), (64.0, 1.2), (88.0, 3.2)], midi);
         let mute = (cfg.mute as f64).powi(2) + 1.6 * (mute as f64).powi(2);

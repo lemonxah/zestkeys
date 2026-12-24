@@ -50,6 +50,8 @@ pub struct StringsParams {
     vibrato_rate: FloatParam,
     #[id = "vibrato_delay"]
     vibrato_delay: FloatParam,
+    #[id = "vibrato_held"]
+    vibrato_held: BoolParam,
     #[id = "glide"]
     glide: FloatParam,
     #[id = "players"]
@@ -86,6 +88,7 @@ impl Default for StringsParams {
             vibrato: percent("Vibrato Depth", d.vibrato, 1.0),
             vibrato_rate: linear("Vibrato Rate", d.vibrato_rate, 3.00, 9.00, " Hz"),
             vibrato_delay: linear("Vibrato Delay", d.vibrato_delay, 0.00, 1.50, " s"),
+            vibrato_held: BoolParam::new("Vibrato On Held Notes", d.vibrato_held),
             glide: skewed("Glide", d.glide, 0.005, 0.60, " s"),
             players: IntParam::new(
                 "Players",
@@ -123,6 +126,7 @@ fn settings(p: &StringsParams) -> Settings {
         vibrato: p.vibrato.value(),
         vibrato_rate: p.vibrato_rate.value(),
         vibrato_delay: p.vibrato_delay.value(),
+        vibrato_held: p.vibrato_held.value(),
         glide: p.glide.value(),
         players: p.players.value() as u8,
         spread: p.spread.value(),
@@ -154,7 +158,7 @@ impl Instrument for Strings {
             name: "Expressive Violin",
             values: &[
                 ("legato", 1.0),
-                ("vibrato", 0.6),
+                ("vibrato", 0.5),
                 ("vibrato_rate", 6.0),
                 ("attack", 0.09),
                 ("room", 0.4),
@@ -164,7 +168,7 @@ impl Instrument for Strings {
         Preset {
             name: "Solo Viola",
             values: &[("model", 1.0),
-                ("gain", -4.5),
+                ("gain", -5.5),
             ],
         },
         Preset {
@@ -174,7 +178,7 @@ impl Instrument for Strings {
                 ("vibrato_rate", 5.1),
                 ("attack", 0.09),
                 ("room", 0.35),
-                ("gain", -3.5),
+                ("gain", -4.9),
             ],
         },
         Preset {
@@ -186,13 +190,13 @@ impl Instrument for Strings {
                 ("vibrato_rate", 5.0),
                 ("attack", 0.12),
                 ("room", 0.45),
-                ("gain", 2.3),
+                ("gain", 0.7),
             ],
         },
         Preset {
             name: "Double Bass",
             values: &[("model", 3.0), ("vibrato", 0.2), ("attack", 0.1),
-                ("gain", -4.0),
+                ("gain", -1.8),
             ],
         },
         Preset {
@@ -203,7 +207,7 @@ impl Instrument for Strings {
                 ("attack", 0.14),
                 ("release", 0.3),
                 ("room", 0.5),
-                ("gain", -5.9),
+                ("gain", -5.3),
             ],
         },
         Preset {
@@ -215,13 +219,13 @@ impl Instrument for Strings {
                 ("attack", 0.16),
                 ("release", 0.35),
                 ("room", 0.5),
-                ("gain", -7.9),
+                ("gain", -10.3),
             ],
         },
         Preset {
             name: "Pizzicato Violins",
             values: &[("plucked", 1.0), ("players", 4.0), ("room", 0.4),
-                ("gain", 3.5),
+                ("gain", 9.2),
             ],
         },
         Preset {
@@ -231,7 +235,7 @@ impl Instrument for Strings {
                 ("plucked", 1.0),
                 ("ring", 0.7),
                 ("room", 0.2),
-                ("gain", -2.0),
+                ("gain", 3.2),
             ],
         },
         Preset {
@@ -240,8 +244,8 @@ impl Instrument for Strings {
                 ("attack", 0.012),
                 ("release", 0.05),
                 ("vibrato", 0.05),
-                ("pressure", 0.6),
-                ("gain", -3.2),
+                ("pressure", 0.45),
+                ("gain", -2.0),
             ],
         },
     ];
@@ -289,11 +293,12 @@ impl Instrument for Strings {
                     },
                     Section {
                         title: "Vibrato",
-                        columns: 3,
+                        columns: 4,
                         controls: vec![
                             Knob("vibrato", "Depth"),
                             Knob("vibrato_rate", "Rate"),
                             Knob("vibrato_delay", "Delay"),
+                            Switch("vibrato_held", "On held notes"),
                         ],
                     },
                     Section {
@@ -333,6 +338,10 @@ impl Instrument for Strings {
         self.0.set(settings(params));
     }
 
+    fn range(&self) -> Option<(u8, u8)> {
+        Some(self.0.range())
+    }
+
     fn reset(&mut self) {
         self.0.reset();
     }
@@ -359,6 +368,11 @@ impl Instrument for Strings {
             11 => self.0.set_expression(value),
             64 => self.0.sustain_pedal(value),
             120 => self.0.reset(),
+            121 => {
+                self.0.mod_wheel(0.0);
+                self.0.aftertouch(0.0);
+                self.0.set_expression(1.0);
+            }
             123 => self.0.all_notes_off(),
             _ => {}
         }

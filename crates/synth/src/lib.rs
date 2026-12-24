@@ -429,7 +429,7 @@ impl Instrument for Synth {
                 ("wave_a", 3.0),
                 ("wave_b", 3.0),
                 ("mix", 0.55),
-                ("interval", 19.0),
+                ("interval", 21.69),
                 ("fm", 0.6),
                 ("cutoff", 9000.0),
                 ("filter_env", 0.0),
@@ -1203,7 +1203,7 @@ impl Instrument for Synth {
             values: &[
                 ("wave_a", 3.0),
                 ("wave_b", 3.0),
-                ("interval", 19.0),
+                ("interval", 21.69),
                 ("fm", 0.6),
                 ("mix", 0.2),
                 ("sub", 0.0),
